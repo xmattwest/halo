@@ -754,7 +754,11 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
         return getattr(modeling, f"{prefix}{name}")
 
     router = cls("TopKRouter")
-    if router.forward is _router_forward:
+    if router.forward is not _router_forward:
+        verify_upstream_parameters(router.forward, ("self", "hidden_states"), "_router_forward")
+        patch_layer_forward(router, _router_forward)
+    block_residual = cls("BlockAttentionResidual")
+    if block_residual.forward is _block_attention_residual_forward:
         return
     causal_lm = cls("ForCausalLM")
     conditional_gen = cls("ForConditionalGeneration")
@@ -769,7 +773,6 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
         "causal_lm": causal_lm.forward,
         "conditional_gen": conditional_gen.forward,
     }
-    verify_upstream_parameters(router.forward, ("self", "hidden_states"), "_router_forward")
     verify_upstream_parameters(
         upstream["relative_distance"], ("inputs_embeds", "cache", "is_sliding"), "_relative_distance_forward"
     )
@@ -783,7 +786,7 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
         upstream["dynamic_short_convolution"], _CONVOLUTION_PARAMETERS, "_dynamic_short_convolution_forward"
     )
     verify_upstream_parameters(
-        cls("BlockAttentionResidual").forward,
+        block_residual.forward,
         ("self", "block_states", "partial_block_states"),
         "_block_attention_residual_forward",
     )
@@ -792,9 +795,8 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     verify_upstream_parameters(
         upstream["conditional_gen"], _CONDITIONAL_GENERATION_PARAMETERS, "_conditional_generation_forward"
     )
-    patch_layer_forward(router, _router_forward)
     modeling.get_relative_distance = _relative_distance_forward(upstream["relative_distance"])
-    patch_layer_forward(cls("BlockAttentionResidual"), _block_attention_residual_forward)
+    patch_layer_forward(block_residual, _block_attention_residual_forward)
     patch_layer_forward(
         cls("RelativePositionBias"), _relative_position_bias_forward(upstream["relative_position_bias"])
     )
