@@ -1,45 +1,37 @@
 # Submission
 
-<!-- One page at most. This file says in words what submission.yaml says in fields, so keep the two in step:
-update this file in the same commit as the manifest, and state no number here that the manifest does not hold. -->
-
 ## Track
 
-- Track: <!-- for example opt-gemma or ft-gpt-oss -->
-- Model: <!-- its Hub ID, for example openai/gpt-oss-20b: the same value as extra.model in submission.yaml -->
-- Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
-- Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
-- Team lead: <!-- @github-handle -->
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Track: opt-inkling
+- Model: thinkingmachines/Inkling-2-Mini
+- Category (optimization tracks): sft-step-time
+- Reference row (optimization tracks): inkling2-mini-sft-lora-1gpu
+- Best-use tracks: modal, lovable
+- Team lead: @xmattwest
+- Branch of the public fork that holds the final code: opt-inkling
 
 ## What changed and why
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+<!-- Work in progress: Fused Triton residuals, message gates, and softcapped SwiGLU for Inkling-2-Mini looped MoE SFT. -->
 
 ## Result
 
-<!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
-count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
+<!-- Measurements to be populated by scripts/benchmarks/reference/compare.py report. -->
 
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+# To be populated from compare.py measure
 ```
-
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+- Nothing beyond Halo 1.3.0.
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+<!-- To be populated from full 12-point sweep. -->
 
 ## Acknowledgment
 
-<!-- Filled once per participant, after reading the Competition Terms and the README of this branch. -->
-
-- Rules read and accepted by: <!-- @github-handle, YYYY-MM-DD -->
+- Rules read and accepted by: @xmattwest, 2026-12-02
