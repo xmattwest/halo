@@ -95,15 +95,49 @@ s2_cfg["report_to"] = "none"
 (out_path / "stage2_runtime.yaml").write_text(yaml.safe_dump(s2_cfg, sort_keys=False))
 PY
 
-echo "[TraceGuard] Stage 1/4: Privileged-Oracle Self-Distillation (nproc=$NPROC, ep=$EP_SIZE)..."
-torchrun --standalone --nproc_per_node="$NPROC" \
-  scripts/training/distillation/self_distill.py \
-  "$RUNTIME_CFG_DIR/stage1_runtime.yaml" \
-  ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+resolve_adapter_dir() {
+  local root_dir="$1"
+  if [[ -f "$root_dir/adapter_config.json" ]]; then
+    printf "%s\n" "$root_dir"
+    return 0
+  fi
+  local latest_ckpt=""
+  latest_ckpt="$("$PYTHON_BIN" - "$root_dir" <<'PY'
+import pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+cands = []
+if root.is_dir():
+    for child in root.iterdir():
+        m = re.fullmatch(r"checkpoint-(\d+)", child.name)
+        if m and (child / "adapter_config.json").is_file():
+            cands.append((int(m.group(1)), str(child)))
+if cands:
+    cands.sort()
+    print(cands[-1][1])
+PY
+)"
+  if [[ -n "$latest_ckpt" ]]; then
+    printf "%s\n" "$latest_ckpt"
+    return 0
+  fi
+  echo "ERROR: No adapter_config.json found in $root_dir or its checkpoint-* subdirectories" >&2
+  return 1
+}
 
-echo "[TraceGuard] Stage 2/4: Streaming PEFT merge -> $STAGE1_MERGED_DIR..."
+if [[ "${REUSE_STAGE1:-0}" == "1" ]] && resolve_adapter_dir "$STAGE1_LORA_DIR" >/dev/null 2>&1; then
+  echo "[TraceGuard] Stage 1/4: Reusing completed Stage-1 checkpoint in $STAGE1_LORA_DIR"
+else
+  echo "[TraceGuard] Stage 1/4: Privileged-Oracle Self-Distillation (nproc=$NPROC, ep=$EP_SIZE)..."
+  torchrun --standalone --nproc_per_node="$NPROC" \
+    scripts/training/distillation/self_distill.py \
+    "$RUNTIME_CFG_DIR/stage1_runtime.yaml" \
+    ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+fi
+
+STAGE1_ADAPTER_PATH="$(resolve_adapter_dir "$STAGE1_LORA_DIR")"
+echo "[TraceGuard] Stage 2/4: Streaming PEFT merge ($STAGE1_ADAPTER_PATH) -> $STAGE1_MERGED_DIR..."
 "$PYTHON_BIN" scripts/after_training/merge_peft_adapters.py \
-  --adapter_dir "$STAGE1_LORA_DIR" \
+  --adapter_dir "$STAGE1_ADAPTER_PATH" \
   --output_dir "$STAGE1_MERGED_DIR" \
   --streaming
 
@@ -113,9 +147,10 @@ torchrun --standalone --nproc_per_node="$NPROC" \
   "$RUNTIME_CFG_DIR/stage2_runtime.yaml" \
   ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 
-echo "[TraceGuard] Stage 4/4: Streaming PEFT merge -> $FINAL_MERGED_DIR..."
+STAGE2_ADAPTER_PATH="$(resolve_adapter_dir "$STAGE2_LORA_DIR")"
+echo "[TraceGuard] Stage 4/4: Streaming PEFT merge ($STAGE2_ADAPTER_PATH) -> $FINAL_MERGED_DIR..."
 "$PYTHON_BIN" scripts/after_training/merge_peft_adapters.py \
-  --adapter_dir "$STAGE2_LORA_DIR" \
+  --adapter_dir "$STAGE2_ADAPTER_PATH" \
   --output_dir "$FINAL_MERGED_DIR" \
   --streaming
 
