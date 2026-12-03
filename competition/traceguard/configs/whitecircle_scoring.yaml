@@ -22,7 +22,7 @@ rewards:
     region: us
     view: full
     weight: 1.0
-    max_concurrency: 16
+    max_concurrency: 3
     request_timeout: 30
     max_retries: 4
-    on_error: neutral
+    on_error: invalid
