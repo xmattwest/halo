@@ -1,0 +1,28 @@
+# White Circle Offline Reward Scoring Recipe for TraceGuard Dataset Construction
+# 1. Provision checklist policies once:
+#    WHITECIRCLE_API_KEY=$WHITECIRCLE_API_KEY halo run create-whitecircle-policies \
+#      --environment-id $WHITECIRCLE_ENVIRONMENT_ID --policies competition/traceguard/policies.json
+#    (Paste the printed policy IDs into `checklist:` below if restricting to specific IDs.)
+# 2. Score unscored Stage-2 candidate groups via White Circle API (POST /api/events, view: full):
+#    WHITECIRCLE_API_KEY=$WHITECIRCLE_API_KEY halo run score-offline-grpo \
+#      competition/traceguard/configs/whitecircle_scoring.yaml \
+#      --input data/traceguard/stage2_unscored_whitecircle.jsonl \
+#      --output data/traceguard/stage2_wc_scored.jsonl \
+#      --answer_field answer
+# 3. Fuse White Circle policy scores with deterministic sandbox RLVR rewards:
+#    python -m competition.traceguard.dataset_builder \
+#      --out-dir data/traceguard --merge-whitecircle data/traceguard/stage2_wc_scored.jsonl
+
+model_name_or_path: google/gemma-4-26B-A4B-it
+
+rewards:
+  - source: whitecircle
+    name: traceguard_audit
+    environment_id: your_whitecircle_environment_id
+    region: us
+    view: full
+    weight: 1.0
+    max_concurrency: 16
+    request_timeout: 30
+    max_retries: 4
+    on_error: neutral

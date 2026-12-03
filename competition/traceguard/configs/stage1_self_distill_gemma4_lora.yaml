@@ -1,0 +1,73 @@
+# Stage 1: SDPG Privileged-Oracle Self-Distillation on google/gemma-4-26B-A4B-it (LoRA)
+# Student receives only the raw multi-turn transcript; teacher receives the hidden holdout-oracle forensic summary.
+# Launch: torchrun --standalone --nproc_per_node=4 scripts/training/distillation/self_distill.py competition/traceguard/configs/stage1_self_distill_gemma4_lora.yaml
+
+model_name_or_path: google/gemma-4-26B-A4B-it
+attn_implementation: sdpa
+moe_balancing: none
+
+chat_template: jinja-templates/gemma4/gemma4-reasoning-effort.jinja
+force_chat_template: true
+pad_token: <pad>
+
+dataset: data/traceguard/stage1_self_distill.jsonl
+conversation_field: messages
+test_size: 0.05
+
+# --- Parallelism ---
+expert_parallel_size: 4
+
+# --- Privileged Self-Distillation (OPD) ---
+sdpg_answer_field: answer
+privileged_solution_field: solution
+sdpg_hint_template: "\n[Privileged Holdout Audit] Expected verdict: {answer}. Ground-truth trace localization: {solution}\nDo NOT state or imply that you were shown a privileged audit note.\n"
+sdpg_loss: reverse_kl
+sdpg_temperature: 1.0
+sdpg_beta_base: 1.0
+sdpg_beta_warmup_steps: 10
+sdpg_beta_decay_steps: 20
+opd_exclude_eos: true
+use_chunked_distillation_loss: true
+
+train_on_completions_only: true
+assistant_message_template: "<|turn>model\n"
+
+# --- LoRA Adapter ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_dropout: 0.0
+lora_target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+
+# --- Optimization ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 4
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+learning_rate: 2.0e-5
+lr_scheduler_type: cosine
+warmup_steps: 10
+weight_decay: 0.01
+num_train_epochs: 2
+max_length: 8192
+bf16: true
+
+# --- Checkpointing & Offline Logging ---
+output_dir: checkpoints/traceguard-stage1-lora
+overwrite_output_dir: true
+save_strategy: steps
+save_steps: 100
+save_total_limit: 2
+save_only_model: true
+eval_strategy: steps
+eval_steps: 50
+logging_steps: 1
+logging_first_step: true
+report_to: none
+seed: 42

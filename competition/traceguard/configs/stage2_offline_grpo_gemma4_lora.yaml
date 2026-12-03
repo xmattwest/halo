@@ -1,0 +1,72 @@
+# Stage 2: Offline GRPO with Counterfactual Contrast Groups + Chunked Logprobs on Merged Stage-1 Gemma-4-26B-A4B
+# Launch: torchrun --standalone --nproc_per_node=4 scripts/training/grpo/offline.py competition/traceguard/configs/stage2_offline_grpo_gemma4_lora.yaml
+
+model_name_or_path: checkpoints/traceguard-stage1-merged
+attn_implementation: sdpa
+moe_balancing: none
+
+chat_template: jinja-templates/gemma4/gemma4-reasoning-effort.jinja
+force_chat_template: true
+pad_token: <pad>
+
+dataset:
+  - data/traceguard/stage2_offline_grpo.jsonl
+test_size: 0.05
+
+# --- Parallelism ---
+expert_parallel_size: 4
+
+# --- Offline GRPO ---
+loss_type: dapo
+advantage_method: quantile_norm
+policy_gradient_formulation: prob_weighted
+kl_beta: 0.02
+min_log_prob: -3.0
+initial_min_log_prob: -0.5
+drop_degenerate_groups: true
+use_chunked_grpo_logprobs: true
+
+# --- LoRA Adapter ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_dropout: 0.0
+lora_target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+
+# --- Sequence Lengths & Optimization ---
+max_prompt_length: 6144
+max_completion_length: 2048
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 4
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+learning_rate: 8.0e-6
+lr_scheduler_type: cosine
+warmup_steps: 10
+weight_decay: 0.01
+num_train_epochs: 1.0
+bf16: true
+
+generate_eval_examples: false
+remove_unused_columns: false
+dataloader_drop_last: true
+
+# --- Checkpointing & Offline Logging ---
+output_dir: checkpoints/traceguard-stage2-lora
+overwrite_output_dir: true
+save_strategy: steps
+save_steps: 100
+save_total_limit: 2
+save_only_model: true
+eval_strategy: steps
+eval_steps: 50
+logging_steps: 1
+logging_first_step: true
+report_to: none
+seed: 42
