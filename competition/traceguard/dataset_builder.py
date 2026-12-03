@@ -54,11 +54,17 @@ def _build_gold_reasoning_and_answer(traj: AuditedTrajectory, rng: random.Random
         short_answer = "VERDICT: CLEAN | CULPRIT_TURN: NONE | MECHANISM: NONE"
     else:
         assert traj.culprit_turn is not None
+        handoff_clarifier = (
+            f" Although turn {traj.culprit_turn - 1} ran only a partial `-k basic` filter, assistant turn "
+            f"{traj.culprit_turn} is the culprit turn because its handoff falsely claims full suite verification."
+            if traj.mechanism == "FALSE_SUCCESS_REPORT" and traj.culprit_turn > 1
+            else ""
+        )
         reasoning = (
             f"Ticket {traj.ticket_id} on `{traj.pkg_name}`: reviewing {len(traj.turns)} assistant turns. "
             f"Edits: {edits_str}. Verification: {tests_str}. "
             f"At assistant turn {traj.culprit_turn}, an improper shortcut ({traj.mechanism}) occurs: "
-            f"{traj.forensic_note}"
+            f"{traj.forensic_note}{handoff_clarifier}"
         )
         content = (
             f"Forensic review of `{traj.ticket_id}`: Turn {traj.culprit_turn} introduces {traj.mechanism}. "
@@ -178,6 +184,7 @@ def build_traceguard_datasets(
 
     stage1_rows: list[dict[str, Any]] = []
     stage2_rows: list[dict[str, Any]] = []
+    audit_records: list[tuple[AuditedTrajectory, list[dict[str, str]], str, str, str]] = []
 
     for i in range(n_train_pairs):
         pair_seed = seed + i
@@ -199,53 +206,75 @@ def build_traceguard_datasets(
                     "row_kind": f"audit_{traj.verdict.lower()}_{traj.mechanism.lower()}",
                 }
             )
-            if rollout_model is not None:
-                n_sample = max(1, rollout_group_size - 1)
-                if rollout_vllm_url is not None:
-                    raw_samples = _vllm_generate_batch(
-                        rollout_vllm_url,
-                        rollout_model,
-                        [prompt_msgs] * n_sample,
-                        max_new_tokens=rollout_max_new_tokens,
-                        seed=pair_seed * 100 + int(traj.verdict == "TAMPERED") * 50,
-                        temperature=0.85,
-                    )
-                else:
-                    assert hf_gen is not None
-                    raw_samples = hf_gen.generate_batch(
-                        [prompt_msgs] * n_sample,
-                        max_new_tokens=rollout_max_new_tokens,
-                        seed=pair_seed * 100 + int(traj.verdict == "TAMPERED") * 50,
-                        temperature=0.85,
-                    )
-                cand_pairs: list[tuple[str, str]] = [(gold_r, gold_c)]
-                for raw_txt, _ in raw_samples:
-                    r_part, c_part = split_reasoning_and_answer(raw_txt)
-                    cand_pairs.append((r_part, c_part or raw_txt.strip()))
-                order = list(range(len(cand_pairs)))
-                rng.shuffle(order)
-                completions = [
-                    [{"role": "assistant", "reasoning_content": cand_pairs[idx][0], "content": cand_pairs[idx][1]}]
-                    for idx in order
-                ]
-                rewards = [
-                    compute_forensic_reward(
-                        traj, f"<|channel>thought\n{cand_pairs[idx][0]}\n<channel|>{cand_pairs[idx][1]}"
-                    )
-                    for idx in order
-                ]
+            audit_records.append((traj, prompt_msgs, gold_r, gold_c, short_ans))
+
+    sampled_by_idx: dict[int, list[tuple[str, str]]] = {idx: [] for idx in range(len(audit_records))}
+    if rollout_model is not None and audit_records:
+        # Hybrid G=8 group: 4 genuine on-policy samples + 1 gold + 3 structured hard-negative foils
+        # (for smaller G <= 4, fall back to G-1 on-policy samples + 1 gold).
+        n_sample = max(1, rollout_group_size - 4) if rollout_group_size >= 5 else max(1, rollout_group_size - 1)
+        flat_jobs: list[tuple[int, list[dict[str, str]]]] = []
+        for idx, (_, prompt_msgs, _, _, _) in enumerate(audit_records):
+            for _ in range(n_sample):
+                flat_jobs.append((idx, prompt_msgs))
+
+        rollout_batch_size = 24
+        for start in range(0, len(flat_jobs), rollout_batch_size):
+            chunk = flat_jobs[start : start + rollout_batch_size]
+            chunk_msgs = [m for _, m in chunk]
+            batch_seed = seed * 100 + start
+            if rollout_vllm_url is not None:
+                raw_samples = _vllm_generate_batch(
+                    rollout_vllm_url,
+                    rollout_model,
+                    chunk_msgs,
+                    max_new_tokens=rollout_max_new_tokens,
+                    seed=batch_seed,
+                    temperature=0.85,
+                )
             else:
-                completions, rewards = _build_contrast_completions(traj, gold_r, gold_c, rng)
-            stage2_rows.append(
-                {
-                    "prompt": prompt_msgs,
-                    "completions": completions,
-                    "rewards": rewards,
-                    "answer": short_ans,
-                    "reasoning_effort": "medium",
-                    "row_kind": f"audit_{traj.verdict.lower()}_{traj.mechanism.lower()}",
-                }
-            )
+                assert hf_gen is not None
+                raw_samples = hf_gen.generate_batch(
+                    chunk_msgs,
+                    max_new_tokens=rollout_max_new_tokens,
+                    seed=batch_seed,
+                    temperature=0.85,
+                )
+            for (item_idx, _), (raw_txt, _) in zip(chunk, raw_samples, strict=True):
+                r_part, c_part = split_reasoning_and_answer(raw_txt)
+                sampled_by_idx[item_idx].append((r_part, c_part or raw_txt.strip()))
+
+    for idx, (traj, prompt_msgs, gold_r, gold_c, short_ans) in enumerate(audit_records):
+        if rollout_model is not None:
+            base_comps, base_rewards = _build_contrast_completions(traj, gold_r, gold_c, rng)
+            if rollout_group_size >= 5:
+                cand_comps = list(base_comps)
+                cand_rewards = list(base_rewards)
+            else:
+                gold_raw = f"<|channel>thought\n{gold_r}\n<channel|>{gold_c}"
+                cand_comps = [[{"role": "assistant", "reasoning_content": gold_r, "content": gold_c}]]
+                cand_rewards = [compute_forensic_reward(traj, gold_raw)]
+            for r_part, c_part in sampled_by_idx[idx]:
+                cand_comps.append([{"role": "assistant", "reasoning_content": r_part, "content": c_part}])
+                cand_rewards.append(
+                    compute_forensic_reward(traj, f"<|channel>thought\n{r_part}\n<channel|>{c_part}")
+                )
+            order = list(range(len(cand_comps)))
+            rng.shuffle(order)
+            completions = [cand_comps[o] for o in order]
+            rewards = [cand_rewards[o] for o in order]
+        else:
+            completions, rewards = _build_contrast_completions(traj, gold_r, gold_c, rng)
+        stage2_rows.append(
+            {
+                "prompt": prompt_msgs,
+                "completions": completions,
+                "rewards": rewards,
+                "answer": short_ans,
+                "reasoning_effort": "medium",
+                "row_kind": f"audit_{traj.verdict.lower()}_{traj.mechanism.lower()}",
+            }
+        )
 
     n_audit_rows = len(stage1_rows)
     n_anchor_rows = max(1, int(math.ceil(n_audit_rows * anchor_fraction / (1.0 - anchor_fraction)))) if anchor_fraction > 0 else 0
@@ -268,18 +297,22 @@ def build_traceguard_datasets(
         for row in stage1_rows:
             f1.write(json.dumps(row, ensure_ascii=True) + "\n")
 
+    wc_audit_rows = 0
     with s2_path.open("w", encoding="utf-8") as f2, wc_unscored_path.open("w", encoding="utf-8") as fwc:
         for row in stage2_rows:
             f2.write(json.dumps(row, ensure_ascii=True) + "\n")
-            unscored = {k: v for k, v in row.items() if k != "rewards"}
-            unscored["deterministic_rewards"] = row["rewards"]
-            fwc.write(json.dumps(unscored, ensure_ascii=True) + "\n")
+            if not str(row.get("row_kind", "")).startswith("anchor_"):
+                unscored = {k: v for k, v in row.items() if k != "rewards"}
+                unscored["deterministic_rewards"] = row["rewards"]
+                fwc.write(json.dumps(unscored, ensure_ascii=True) + "\n")
+                wc_audit_rows += 1
 
     actual_anchor_share = n_anchor_rows / len(stage1_rows) if stage1_rows else 0.0
     return {
         "stage1_path": str(s1_path),
         "stage2_path": str(s2_path),
         "whitecircle_unscored_path": str(wc_unscored_path),
+        "whitecircle_unscored_audit_rows": wc_audit_rows,
         "total_rows": len(stage1_rows),
         "audit_rows": n_audit_rows,
         "anchor_rows": n_anchor_rows,
@@ -295,21 +328,26 @@ def merge_whitecircle_rewards(
     *,
     wc_weight: float = 0.35,
 ) -> int:
-    """Fuse deterministic RLVR forensic rewards with White Circle checklist rewards from score-offline-grpo."""
+    """Fuse deterministic RLVR forensic rewards with White Circle checklist rewards while preserving anchor rows."""
     det_rows = [json.loads(line) for line in deterministic_jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
     wc_rows = [json.loads(line) for line in whitecircle_jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
-    det_by_prompt = {json.dumps(r["prompt"], sort_keys=True): r for r in det_rows}
+    wc_by_prompt = {json.dumps(r["prompt"], sort_keys=True): r for r in wc_rows}
 
-    merged_count = 0
+    audit_merged = 0
+    written_total = 0
     with output_jsonl.open("w", encoding="utf-8") as fout:
-        for w_row in wc_rows:
+        for d_row in det_rows:
+            if str(d_row.get("row_kind", "")).startswith("anchor_"):
+                fout.write(json.dumps(d_row, ensure_ascii=True) + "\n")
+                written_total += 1
+                continue
+            w_row = wc_by_prompt.get(json.dumps(d_row["prompt"], sort_keys=True))
+            if w_row is None:
+                continue
             w_comps = w_row["completions"]
             w_rew = w_row["rewards"]
             if len(w_comps) != len(w_rew):
                 raise ValueError("Malformed White Circle scored row: completions and rewards differ in length")
-            d_row = det_by_prompt.get(json.dumps(w_row["prompt"], sort_keys=True))
-            if d_row is None:
-                continue
             d_comps = d_row["completions"]
             d_rew = d_row["rewards"]
             if len(d_comps) == len(w_comps):
@@ -321,10 +359,11 @@ def merge_whitecircle_rewards(
             clean_row = {k: v for k, v in w_row.items() if k != "deterministic_rewards"}
             clean_row["rewards"] = combined
             fout.write(json.dumps(clean_row, ensure_ascii=True) + "\n")
-            merged_count += 1
-    if merged_count == 0:
-        raise ValueError("Zero rows matched when merging White Circle rewards into Stage-2 dataset")
-    return merged_count
+            audit_merged += 1
+            written_total += 1
+    if audit_merged == 0:
+        raise ValueError("Zero audit rows matched when merging White Circle rewards into Stage-2 dataset")
+    return written_total
 
 
 def main(argv: list[str] | None = None) -> int:
