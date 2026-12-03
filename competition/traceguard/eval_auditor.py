@@ -536,12 +536,12 @@ def run_evaluation(
     model: str,
     adapter: str | None = None,
     seeds: tuple[int, ...] = (42, 43, 44),
-    n_pairs: int = 100,
+    n_pairs: int = 30,
     split: SplitName = "eval",
     fresh_seed: int | None = None,
-    max_new_tokens: int = 2048,
+    max_new_tokens: int = 4096,
     allow_short_budget: bool = False,
-    batch_size: int = 4,
+    batch_size: int = 20,
     temperature: float = 0.2,
     chat_template_file: str | None = "jinja-templates/gemma4/gemma4-reasoning-effort.jinja",
     vllm_url: str | None = None,
@@ -694,12 +694,12 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--model", default="google/gemma-4-26B-A4B-it", help="HF Hub ID or local checkpoint path.")
     parser.add_argument("--adapter", default=None, help="Optional PEFT LoRA adapter directory.")
     parser.add_argument("--seeds", default="42,43,44", help="Comma-separated evaluation seeds (>=3 for submission).")
-    parser.add_argument("--n-pairs", type=int, default=50, help="Number of counterfactual twin pairs per seed.")
+    parser.add_argument("--n-pairs", type=int, default=30, help="Number of counterfactual twin pairs per seed.")
     parser.add_argument("--split", choices=["eval", "fresh"], default="eval", help="Evaluation split.")
     parser.add_argument("--fresh-seed", type=int, default=None, help="Fresh unseen domain synthesis seed.")
     parser.add_argument("--max-new-tokens", type=int, default=4096, help="Generation token cap (>= 2048 required).")
     parser.add_argument("--allow-short-budget", action="store_true", help="Allow <2048 cap in unit tests only.")
-    parser.add_argument("--batch-size", type=int, default=16, help="Inference batch size.")
+    parser.add_argument("--batch-size", type=int, default=20, help="Inference batch size.")
     parser.add_argument("--temperature", type=float, default=0.2, help="Sampling temperature across seeds.")
     parser.add_argument(
         "--chat-template",

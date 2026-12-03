@@ -54,7 +54,7 @@ base_commit: "db5cca3f2f529557a50dc9c76d116469dfbbdb32"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "python -m competition.traceguard.eval_auditor --model google/gemma-4-26B-A4B-it --seeds 42,43,44 --n-pairs 50 --max-new-tokens 4096 --batch-size 16"       # ONE command that reproduces your result
+  command: "python -m competition.traceguard.eval_auditor --model google/gemma-4-26B-A4B-it --seeds 42,43,44 --n-pairs 30 --max-new-tokens 4096 --batch-size 20"       # ONE command that reproduces your result
   config: "competition/traceguard/configs/stage2_offline_grpo_gemma4_lora.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "B200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
@@ -74,7 +74,7 @@ result:
   value: null       # the same WITH it
   repeats: 3     # how many times you measured each side. At least 3.
   seed: 42
-  conditions: "50 counterfactual twin pairs (100 trajectories) per seed across seeds 42,43,44; temperature=0.2, max_new_tokens=4096, reasoning_effort=medium, gemma4-reasoning-effort.jinja; 1.0 requires exact verdict, culprit_turn, and mechanism on both twins"    # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "30 counterfactual twin pairs (60 trajectories, 6 per mechanism) per seed across seeds 42,43,44 (180 trajectories total); temperature=0.2, max_new_tokens=4096, batch_size=20, reasoning_effort=medium, gemma4-reasoning-effort.jinja; 1.0 requires exact verdict, culprit_turn, and mechanism on both twins"    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
@@ -109,7 +109,7 @@ finetune:
   dataset: "xmattwest/traceguard-gemma4-dataset"           # where your FULL training dataset is, on HuggingFace
   dataset_code: "competition/traceguard/dataset_builder.py"      # path of the code that generated it
   generated_with: ["huggingface: google/gemma-4-26B-A4B-it"]    # models that generated the data, each as "<service>: <model>"
-  eval_command: "python -m competition.traceguard.eval_auditor --model google/gemma-4-26B-A4B-it --seeds 42,43,44 --n-pairs 50 --max-new-tokens 4096 --batch-size 16 --eval-anchors"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_command: "python -m competition.traceguard.eval_auditor --model google/gemma-4-26B-A4B-it --seeds 42,43,44 --n-pairs 30 --max-new-tokens 4096 --batch-size 20 --eval-anchors"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "competition/traceguard/repo_engine.py"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup

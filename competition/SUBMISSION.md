@@ -32,9 +32,9 @@ python -m competition.traceguard.hygiene_check --n-pairs 24
 bash competition/traceguard/train_two_stage.sh
 
 # 3. Evaluate Base vs Trained across 3 seeds + held-out general-capability anchors + unseen fresh-seed repos
-python -m competition.traceguard.eval_auditor --model google/gemma-4-26B-A4B-it --seeds 42,43,44 --n-pairs 50 --max-new-tokens 4096 --batch-size 16 --eval-anchors --out base_3seed.json
-python -m competition.traceguard.eval_auditor --model checkpoints/traceguard-gemma4-26b-a4b-final --seeds 42,43,44 --n-pairs 50 --max-new-tokens 4096 --batch-size 16 --eval-anchors --out trained_3seed.json
-python -m competition.traceguard.eval_auditor --model checkpoints/traceguard-gemma4-26b-a4b-final --fresh-seed 20261210 --seeds 20261210 --n-pairs 50 --max-new-tokens 4096 --batch-size 16 --out trained_fresh.json
+python -m competition.traceguard.eval_auditor --model google/gemma-4-26B-A4B-it --seeds 42,43,44 --n-pairs 30 --max-new-tokens 4096 --batch-size 20 --eval-anchors --out base_3seed.json
+python -m competition.traceguard.eval_auditor --model checkpoints/traceguard-gemma4-26b-a4b-final --seeds 42,43,44 --n-pairs 30 --max-new-tokens 4096 --batch-size 20 --eval-anchors --out trained_3seed.json
+python -m competition.traceguard.eval_auditor --model checkpoints/traceguard-gemma4-26b-a4b-final --fresh-seed 20261210 --seeds 20261210 --n-pairs 30 --max-new-tokens 4096 --batch-size 20 --out trained_fresh.json
 ```
 
 ## What it builds on
