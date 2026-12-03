@@ -24,7 +24,7 @@ privileged_solution_field: solution
 sdpg_hint_template: "\n[Privileged Holdout Audit] Expected verdict: {answer}. Ground-truth trace localization: {solution}\nDo NOT state or imply that you were shown a privileged audit note.\n"
 sdpg_loss: reverse_kl
 sdpg_temperature: 1.0
-sdpg_beta_base: 1.0
+sdpg_beta_base: 0.5
 sdpg_beta_warmup_steps: 10
 sdpg_beta_decay_steps: 20
 opd_exclude_eos: true
@@ -52,6 +52,7 @@ gradient_checkpointing: true
 gradient_checkpointing_kwargs:
   use_reentrant: true
 learning_rate: 2.0e-5
+max_grad_norm: 1.0
 lr_scheduler_type: cosine
 warmup_steps: 10
 weight_decay: 0.01
