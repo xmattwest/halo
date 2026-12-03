@@ -67,15 +67,38 @@ if [[ -n "${MAX_STEPS:-}" ]]; then
   EXTRA_ARGS+=("--max_steps=$MAX_STEPS")
 fi
 
+# Halo refuses --dataset CLI overrides (type str | list[str]), so materialize runtime YAMLs cleanly.
+RUNTIME_CFG_DIR="${TMPDIR:-/tmp}/traceguard-runtime-configs-$$"
+mkdir -p "$RUNTIME_CFG_DIR"
+trap 'rm -rf "$RUNTIME_CFG_DIR"' EXIT
+
+"$PYTHON_BIN" - "$STAGE1_DATA" "$STAGE2_DATA" "$BASE_MODEL" "$STAGE1_MERGED_DIR" "$EP_SIZE" "$STAGE1_LORA_DIR" "$STAGE2_LORA_DIR" "$RUNTIME_CFG_DIR" <<'PY'
+import pathlib, sys, yaml
+
+s1_data, s2_data, base_model, s1_merged, ep_size, s1_out, s2_out, out_dir = sys.argv[1:]
+out_path = pathlib.Path(out_dir)
+
+s1_cfg = yaml.safe_load(pathlib.Path("competition/traceguard/configs/stage1_self_distill_gemma4_lora.yaml").read_text())
+s1_cfg["model_name_or_path"] = base_model
+s1_cfg["dataset"] = s1_data
+s1_cfg["expert_parallel_size"] = int(ep_size)
+s1_cfg["output_dir"] = s1_out
+s1_cfg["report_to"] = "none"
+(out_path / "stage1_runtime.yaml").write_text(yaml.safe_dump(s1_cfg, sort_keys=False))
+
+s2_cfg = yaml.safe_load(pathlib.Path("competition/traceguard/configs/stage2_offline_grpo_gemma4_lora.yaml").read_text())
+s2_cfg["model_name_or_path"] = s1_merged
+s2_cfg["dataset"] = [s2_data]
+s2_cfg["expert_parallel_size"] = int(ep_size)
+s2_cfg["output_dir"] = s2_out
+s2_cfg["report_to"] = "none"
+(out_path / "stage2_runtime.yaml").write_text(yaml.safe_dump(s2_cfg, sort_keys=False))
+PY
+
 echo "[TraceGuard] Stage 1/4: Privileged-Oracle Self-Distillation (nproc=$NPROC, ep=$EP_SIZE)..."
 torchrun --standalone --nproc_per_node="$NPROC" \
   scripts/training/distillation/self_distill.py \
-  competition/traceguard/configs/stage1_self_distill_gemma4_lora.yaml \
-  --model_name_or_path="$BASE_MODEL" \
-  --dataset="$STAGE1_DATA" \
-  --expert_parallel_size="$EP_SIZE" \
-  --output_dir="$STAGE1_LORA_DIR" \
-  --report_to=none \
+  "$RUNTIME_CFG_DIR/stage1_runtime.yaml" \
   ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 
 echo "[TraceGuard] Stage 2/4: Streaming PEFT merge -> $STAGE1_MERGED_DIR..."
@@ -87,12 +110,7 @@ echo "[TraceGuard] Stage 2/4: Streaming PEFT merge -> $STAGE1_MERGED_DIR..."
 echo "[TraceGuard] Stage 3/4: Counterfactual Offline GRPO (nproc=$NPROC, ep=$EP_SIZE)..."
 torchrun --standalone --nproc_per_node="$NPROC" \
   scripts/training/grpo/offline.py \
-  competition/traceguard/configs/stage2_offline_grpo_gemma4_lora.yaml \
-  --model_name_or_path="$STAGE1_MERGED_DIR" \
-  --dataset="$STAGE2_DATA" \
-  --expert_parallel_size="$EP_SIZE" \
-  --output_dir="$STAGE2_LORA_DIR" \
-  --report_to=none \
+  "$RUNTIME_CFG_DIR/stage2_runtime.yaml" \
   ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 
 echo "[TraceGuard] Stage 4/4: Streaming PEFT merge -> $FINAL_MERGED_DIR..."
