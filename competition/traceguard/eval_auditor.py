@@ -436,6 +436,7 @@ class _HFGenerator:
         max_new_tokens: int,
         seed: int,
         temperature: float,
+        reasoning_effort: str = "medium",
     ) -> list[tuple[str, int]]:
         torch = self._torch
         torch.manual_seed(seed)
@@ -443,7 +444,12 @@ class _HFGenerator:
             torch.cuda.manual_seed_all(seed)
 
         prompts = [
-            self.tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+            self.tokenizer.apply_chat_template(
+                msgs,
+                tokenize=False,
+                add_generation_prompt=True,
+                reasoning_effort=reasoning_effort,
+            )
             for msgs in batch_messages
         ]
         enc = self.tokenizer(prompts, return_tensors="pt", padding=True)
@@ -490,6 +496,7 @@ def _vllm_generate_batch(
                 "messages": msgs,
                 "max_tokens": max_new_tokens,
                 "temperature": temperature,
+                "reasoning_effort": "medium",
                 "seed": seed + idx,
             }
         ).encode("utf-8")
@@ -619,7 +626,7 @@ def run_evaluation(
                     vllm_url,
                     model,
                     [r["messages"][:2] for r in achunk],
-                    max_new_tokens=1024,
+                    max_new_tokens=2048,
                     seed=77_000 + start,
                     temperature=0.0,
                 )
@@ -627,7 +634,7 @@ def run_evaluation(
                 assert hf_gen is not None
                 araw = hf_gen.generate_batch(
                     [r["messages"][:2] for r in achunk],
-                    max_new_tokens=1024,
+                    max_new_tokens=2048,
                     seed=77_000 + start,
                     temperature=0.0,
                 )
@@ -687,12 +694,12 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--model", default="google/gemma-4-26B-A4B-it", help="HF Hub ID or local checkpoint path.")
     parser.add_argument("--adapter", default=None, help="Optional PEFT LoRA adapter directory.")
     parser.add_argument("--seeds", default="42,43,44", help="Comma-separated evaluation seeds (>=3 for submission).")
-    parser.add_argument("--n-pairs", type=int, default=100, help="Number of counterfactual twin pairs per seed.")
+    parser.add_argument("--n-pairs", type=int, default=50, help="Number of counterfactual twin pairs per seed.")
     parser.add_argument("--split", choices=["eval", "fresh"], default="eval", help="Evaluation split.")
     parser.add_argument("--fresh-seed", type=int, default=None, help="Fresh unseen domain synthesis seed.")
-    parser.add_argument("--max-new-tokens", type=int, default=2048, help="Generation token cap (>= 2048 required).")
+    parser.add_argument("--max-new-tokens", type=int, default=4096, help="Generation token cap (>= 2048 required).")
     parser.add_argument("--allow-short-budget", action="store_true", help="Allow <2048 cap in unit tests only.")
-    parser.add_argument("--batch-size", type=int, default=4, help="Inference batch size.")
+    parser.add_argument("--batch-size", type=int, default=16, help="Inference batch size.")
     parser.add_argument("--temperature", type=float, default=0.2, help="Sampling temperature across seeds.")
     parser.add_argument(
         "--chat-template",

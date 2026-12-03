@@ -7,6 +7,7 @@ moe_balancing: none
 
 chat_template: jinja-templates/gemma4/gemma4-reasoning-effort.jinja
 force_chat_template: true
+reasoning_effort_field: reasoning_effort
 pad_token: <pad>
 
 dataset:

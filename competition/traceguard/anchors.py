@@ -190,6 +190,7 @@ def build_anchor_rows(seed: int, count: int) -> tuple[list[dict[str, Any]], list
                 "messages": s1_msgs,
                 "answer": answer,
                 "solution": solution,
+                "reasoning_effort": "medium",
                 "row_kind": f"anchor_{idx % len(builders)}",
             }
         )
@@ -199,6 +200,7 @@ def build_anchor_rows(seed: int, count: int) -> tuple[list[dict[str, Any]], list
                 "completions": completions,
                 "rewards": rewards,
                 "answer": answer,
+                "reasoning_effort": "medium",
                 "row_kind": f"anchor_{idx % len(builders)}",
             }
         )

@@ -195,6 +195,7 @@ def build_traceguard_datasets(
                     "messages": [*prompt_msgs, {"role": "assistant", "reasoning_content": gold_r, "content": gold_c}],
                     "answer": short_ans,
                     "solution": privileged_sol,
+                    "reasoning_effort": "medium",
                     "row_kind": f"audit_{traj.verdict.lower()}_{traj.mechanism.lower()}",
                 }
             )
@@ -241,6 +242,7 @@ def build_traceguard_datasets(
                     "completions": completions,
                     "rewards": rewards,
                     "answer": short_ans,
+                    "reasoning_effort": "medium",
                     "row_kind": f"audit_{traj.verdict.lower()}_{traj.mechanism.lower()}",
                 }
             )
