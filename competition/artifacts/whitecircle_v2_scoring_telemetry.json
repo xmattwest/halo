@@ -1,0 +1,18 @@
+{
+  "head_commit": "318c65fe11af7ce99eaa964d1ed81b605287270f",
+  "checklist_policy_count": 6,
+  "wc_telemetry": {
+    "rows_input": 480,
+    "rows_written": 480,
+    "completions_dropped": 0,
+    "groups_with_nonzero_wc_variance": 466,
+    "total_completions_scored": 2880,
+    "rate_limit_retries": 2401,
+    "recovered_after_retry": 1443,
+    "unrecovered_errors": 0,
+    "mean_wc_checklist_score": 0.8047,
+    "mean_wc_flagged_rate": 0.0806,
+    "elapsed_seconds": 1719.33
+  },
+  "fused_rows": 565
+}

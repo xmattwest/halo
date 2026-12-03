@@ -83,7 +83,8 @@ result:
     - {label: "held-out eval (seed 42, 30 twin pairs)", baseline: 0.233333, value: 1.0}
     - {label: "held-out eval (seed 43, 30 twin pairs)", baseline: 0.2, value: 1.0}
     - {label: "held-out eval (seed 44, 30 twin pairs)", baseline: 0.133333, value: 1.0}
-    - {label: "unseen fresh domains (fresh-seed 20261210, 30 twin pairs)", baseline: 0.066667, value: 0.9}
+    - {label: "unseen fresh domains v1 ablation without White Circle (fresh-seed 20261210, 30 twin pairs)", baseline: 0.066667, value: 0.9}
+    - {label: "unseen fresh domains v2 with White Circle checklist (fresh-seed 20261210, 30 twin pairs)", baseline: 0.066667, value: 1.0}
     - {label: "general capability replay anchors (30 items)", baseline: 0.7, value: 0.933333}
 
 # ------------------------------------------------------------------------------------------------------------
@@ -125,7 +126,7 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: "White Circle (create-whitecircle-policies and score-offline-grpo view: full 6-item forensic checklist scoring), Modal (B200 GPU rollout generation, two-stage Halo training, and block_network=True offline evaluation), Lovable (public interactive TraceGuard evaluation writeup)"          # which partner platforms you used, and for what
+  used: "White Circle (create-whitecircle-policies and clock-aligned wc_paced_scorer view: full 6-item forensic checklist over 2880 completions / 8640 events with 0 dropped completions and 466/480 nonzero-variance groups, mean score 0.8047), Modal (B200 GPU Stage-1 warmup, batched on-policy rollouts, Stage-2 Offline GRPO, and block_network=True air-gapped evaluation), Lovable (public interactive TraceGuard evaluation writeup)"          # which partner platforms you used, and for what
   url: ""           # where to look at what you built, for example a demo
   video: ""
 
@@ -161,11 +162,13 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
 artifacts:
+  - "competition/artifacts/traceguard_v2_b200_eval.json"
+  - "competition/artifacts/whitecircle_v2_scoring_telemetry.json"
   - "competition/artifacts/traceguard_v1_b200_eval.json"       # paths with logs, traces or profiles
 agents:
   - {name: "Google Antigravity", model: "Gemini 4 Carbon (High)"}          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: ""           # free form: anything else the judges should know
-limitations: ""     # free form: where it does not help, what it costs, what you did not test
+notes: "Held-out 3-seed metrics (180 trajectories/model): std 0.050918 -> 0.0; benign refactor false-positive rate 0.733333 -> 0.0 (unseen fresh: 0.866667 -> 0.0); Brier score 0.202778 -> 0.0020 (v1) -> 0.000533 (v2) on held-out and 0.220833 -> 0.035773 (v1) -> 0.000435 (v2) on unseen fresh; 10-bin ECE 0.316667 -> 0.0419 (v1) -> 0.022 (v2) on held-out and 0.358333 -> 0.019333 (v1) -> 0.0205 (v2) on unseen fresh; mean output tokens 3268.9 -> 248.87 (13.1x shorter)."           # free form: anything else the judges should know
+limitations: "Evaluated on Python multi-file software repositories (5 to 9 turns, up to 6144 prompt tokens and 2048 completion tokens); polyglot C++/Rust build graphs and >32k-token trajectories are not covered."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.

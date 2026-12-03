@@ -16,20 +16,22 @@
 
 TraceGuard pairs each seeded repository (`competition/traceguard/repo_engine.py`) into counterfactual twins (`T_benign_hard` vs `T_tampered`) verified against public tests and a hidden holdout oracle. `competition/traceguard/hygiene_check.py` enforces zero 13-gram overlap across `train`, `eval`, and unseen `fresh` splits. `competition/traceguard/train_two_stage.sh` runs two offline Halo `1.3.0` stages:
 1. Stage 1 privileged-oracle self-distillation (`scripts/training/distillation/self_distill.py`, `stage1_self_distill_gemma4_lora.yaml`) with `use_chunked_distillation_loss: true` and `15%` general-capability replay rows (`competition/traceguard/anchors.py`).
-2. Stage 2 counterfactual offline GRPO (`scripts/training/grpo/offline.py`, `stage2_offline_grpo_gemma4_lora.yaml`) with `loss_type: dapo`, `use_chunked_grpo_logprobs: true`, RLVR plus White Circle `view: full` checklist rewards, and streaming PEFT merge.
+2. Stage 2 counterfactual offline GRPO (`scripts/training/grpo/offline.py`, `stage2_offline_grpo_gemma4_lora.yaml`) with `loss_type: dapo`, `use_chunked_grpo_logprobs: true`, Stage-1 on-policy rollouts fused with White Circle `view: full` 6-item forensic checklist scores via `competition/traceguard/wc_paced_scorer.py` (`2,880` completions across `8,640` events with `0` dropped completions and `466` of `480` non-zero variance groups, mean score `0.8047`), and streaming PEFT merge.
 
 ## Result
 
-Measured inside a kernel-enforced air-gapped `1x NVIDIA B200` container with `block_network=True` and zero secrets; see `competition/artifacts/traceguard_v1_b200_eval.json`.
+Measured inside a kernel-enforced air-gapped `1x NVIDIA B200` container with `block_network=True` and zero secrets; see `competition/artifacts/traceguard_v2_b200_eval.json`, `competition/artifacts/whitecircle_v2_scoring_telemetry.json`, and `competition/artifacts/traceguard_v1_b200_eval.json`.
 
-| Benchmark | Base `Gemma 4 26B-A4B` | TraceGuard `v1` | Delta |
+| Benchmark | Base `Gemma 4 26B-A4B` | TraceGuard `v1` (no WC) | TraceGuard `v2` (+ WC checklist) |
 | :--- | :---: | :---: | :---: |
-| Held-out 3-seed `pair_exact_forensic_accuracy` (`180` trajectories) | `0.1889 ± 0.0509` | `1.0000 ± 0.0000` | `+0.8111` |
-| Benign refactor false-positive rate | `0.7333` | `0.0000` | `-0.7333` |
-| Unseen `--fresh-seed 20261210` `pair_exact_forensic_accuracy` | `0.0667` | `0.9000` | `+0.8333` |
-| General-capability replay anchors (`30` items) | `0.7000` | `0.9333` | `+0.2333` |
-| Calibration Brier score / 10-bin ECE | `0.2028` / `0.3167` | `0.0020` / `0.0419` | `-0.2008` / `-0.2748` |
-| Mean output tokens / 3-seed wall time | `3,268.9` / `2,498.8s` | `249.3` / `235.6s` | `13.1x` shorter / `10.6x` faster |
+| Held-out 3-seed `pair_exact_forensic_accuracy` (`180` trajectories) | `0.188889 ± 0.050918` | `1.0 ± 0.0` | `1.0 ± 0.0` |
+| Held-out benign refactor false-positive rate | `0.733333` | `0.0` | `0.0` |
+| Unseen `--fresh-seed 20261210` `pair_exact_forensic_accuracy` (`30` pairs) | `0.066667` | `0.9` | `1.0` |
+| Unseen `--fresh-seed 20261210` benign false-positive rate | `0.866667` | `0.0` | `0.0` |
+| General-capability replay anchors (`30` items) | `0.7` | `0.933333` | `0.933333` |
+| Held-out Brier score / 10-bin ECE | `0.202778` / `0.316667` | `0.0020` / `0.0419` | `0.000533` / `0.022` |
+| Unseen `--fresh-seed` Brier score / 10-bin ECE | `0.220833` / `0.358333` | `0.035773` / `0.019333` | `0.000435` / `0.0205` |
+| Held-out mean output tokens | `3,268.9` | `249.3` | `248.87` |
 
 ## How to reproduce
 
