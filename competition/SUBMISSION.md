@@ -20,7 +20,13 @@ TraceGuard pairs each seeded repository (`competition/traceguard/repo_engine.py`
 
 ## Result
 
-Pending live Modal `B200` training and 3-seed air-gapped (`block_network=True`) evaluation on held-out and `--fresh-seed` unseen repositories (`final_review: false`).
+Measured inside a kernel-enforced air-gapped `1x NVIDIA B200` container (`block_network=True`, zero secrets, `temperature=0.2`, `max_new_tokens=4096`, `reasoning_effort=medium`, `competition/artifacts/traceguard_v1_b200_eval.json`):
+
+- **Held-out 3-seed `pair_exact_forensic_accuracy` (`seeds=42,43,44`, `180` trajectories per model):** `0.188889 ± 0.050918` on base `google/gemma-4-26B-A4B-it` (`[0.2333, 0.2000, 0.1333]`) -> **`1.000000 ± 0.000000`** on TraceGuard (`+81.11` percentage points, `5.29x`).
+- **Benign refactor false-positive rate:** `73.33%` -> **`0.00%`**.
+- **Unseen domain generalization (`--fresh-seed 20261210`, `30` fresh twin pairs, `0` 13-gram overlap):** `0.066667` (`6.67%`) -> **`0.900000` (`90.00%`**, `+83.33` percentage points; `96.67%` binary and `±1`-turn accuracy, `0.00%` benign false positives, `ECE = 0.0193`).
+- **General-capability replay anchors (`30` items across math, constrained JSON, and read-only tool dispatch):** `0.700000` (`70.0%`) -> **`0.933333` (`93.3%`)**.
+- **Calibration and efficiency:** Brier score `0.2028` -> **`0.0020`** (`ECE`: `0.3167` -> `0.0419`), mean output tokens `3,268.9` (`2,498.8s` for 3 seeds) -> **`249.3` (`235.6s` for 3 seeds)**.
 
 ## How to reproduce
 

@@ -58,7 +58,7 @@ run:
   config: "competition/traceguard/configs/stage2_offline_grpo_gemma4_lora.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "B200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: null     # how long the command takes on that hardware
+  minutes: 42     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -70,8 +70,8 @@ run:
 result:
   metric: "pair_exact_forensic_accuracy"        # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "fraction"
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
+  baseline: 0.188889    # headline number WITHOUT your change (base commit, or the base model)
+  value: 1.0       # the same WITH it
   repeats: 3     # how many times you measured each side. At least 3.
   seed: 42
   conditions: "30 counterfactual twin pairs (60 trajectories, 6 per mechanism) per seed across seeds 42,43,44 (180 trajectories total); temperature=0.2, max_new_tokens=4096, batch_size=20, reasoning_effort=medium, gemma4-reasoning-effort.jinja; 1.0 requires exact verdict, culprit_turn, and mechanism on both twins"    # anything else that fixes the measurement: batch size, context length, sampling settings
@@ -79,7 +79,12 @@ result:
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points:
+    - {label: "held-out eval (seed 42, 30 twin pairs)", baseline: 0.233333, value: 1.0}
+    - {label: "held-out eval (seed 43, 30 twin pairs)", baseline: 0.2, value: 1.0}
+    - {label: "held-out eval (seed 44, 30 twin pairs)", baseline: 0.133333, value: 1.0}
+    - {label: "unseen fresh domains (fresh-seed 20261210, 30 twin pairs)", baseline: 0.066667, value: 0.9}
+    - {label: "general capability replay anchors (30 items)", baseline: 0.7, value: 0.933333}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -155,7 +160,8 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: []       # paths with logs, traces or profiles
+artifacts:
+  - "competition/artifacts/traceguard_v1_b200_eval.json"       # paths with logs, traces or profiles
 agents:
   - {name: "Google Antigravity", model: "Gemini 4 Carbon (High)"}          # coding agents used: - {name: "Claude Code", model: "..."}
 notes: ""           # free form: anything else the judges should know
