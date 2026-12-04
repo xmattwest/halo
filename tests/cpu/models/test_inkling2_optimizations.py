@@ -558,34 +558,6 @@ def test_dynamic_short_conv1d_algebra_matches_patched_upstream_forward_and_backw
     torch.testing.assert_close(sw2.grad, mod.static_weight.grad, rtol=1e-5, atol=1e-6)
 
 
-def test_sink_scale_transpose_handles_padded_neg_inf_lse_without_nans():
-    torch.manual_seed(33)
-    batch, heads, q_pad, length, head_dim = 2, 4, 129, 40, 16
-    out = torch.randn(batch, heads, q_pad, head_dim, dtype=torch.float32, requires_grad=True)
-    lse_vals = torch.randn(batch, heads, q_pad, dtype=torch.float32)
-    # Simulate left-padded unreachable queries with lse == -inf.
-    lse_vals[1, :, :5] = -float("inf")
-    lse = lse_vals.clone().requires_grad_(True)
-    sinks_base = torch.randn(batch, length, heads, dtype=torch.float32, requires_grad=True)
-    sinks = sinks_base.transpose(1, 2).unsqueeze(-1)
-    grad_y = torch.randn(batch, length, heads, head_dim, dtype=torch.float32)
-
-    valid = lse[:, :, :length] > -1.0e30
-    safe_lse = torch.where(valid, lse[:, :, :length], torch.zeros_like(lse[:, :, :length]))
-    share = torch.where(valid, torch.sigmoid(safe_lse - sinks.squeeze(-1)), 0.0)
-    y_ref = (out[:, :, :length] * share.unsqueeze(-1)).transpose(1, 2).contiguous()
-    (y_ref * grad_y).sum().backward()
-
-    assert torch.isfinite(y_ref).all()
-    assert torch.isfinite(out.grad).all()
-    assert torch.isfinite(lse.grad).all()
-    assert torch.isfinite(sinks_base.grad).all()
-    assert (y_ref[1, :5] == 0).all()
-    assert (lse.grad[1, :, :5] == 0).all()
-    assert (out.grad[:, :, length:] == 0).all()
-    assert (lse.grad[:, :, length:] == 0).all()
-
-
 def test_batched_relative_flex_cuda_dispatch_matches_eager_with_zero_recompiles(monkeypatch):
     torch._dynamo.reset()
     batched_calls: list[tuple[int, int]] = []
@@ -596,19 +568,9 @@ def test_batched_relative_flex_cuda_dispatch_matches_eager_with_zero_recompiles(
         batched_calls.append((q.shape[0], q.shape[2]))
         return compiled_fa(q, k, v, **kwargs)
 
-    def cpu_sink_scale_transpose(out_bhqd, lse_bhq, sinks_bhq1, length):
-        o = out_bhqd[:, :, :length]
-        l = lse_bhq[:, :, :length]
-        s = sinks_bhq1.squeeze(-1).float()
-        valid = l > -1.0e30
-        safe_l = torch.where(valid, l, torch.zeros_like(l))
-        share = torch.where(valid, torch.sigmoid(safe_l - s), 0.0)
-        return (o.float() * share.unsqueeze(-1)).to(o.dtype).transpose(1, 2).contiguous()
-
     monkeypatch.setattr(fam, "_validate_device", lambda *a, **k: None)
     monkeypatch.setattr(rflex, "_compiled_block_mask_batched", compiled_bm)
     monkeypatch.setattr(rflex, "_compiled_flex_batched", traced_batched_fa)
-    monkeypatch.setattr(rflex, "sink_scale_transpose", cpu_sink_scale_transpose)
 
     H, KV, D, E = 4, 2, 16, 16
     scaling = D**-0.5
