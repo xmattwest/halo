@@ -747,6 +747,122 @@ def tanh_gate_combine(
     return _TanhGateCombine.apply(forget_raw, message_raw, hidden_states, message)
 
 
+@triton.jit(do_not_specialize=["n_tokens"])
+def _packed_tanh_gate_fwd_kernel(both_ptr, h_ptr, m_ptr, out_ptr, n_tokens, hidden: tl.constexpr, BLOCK_H: tl.constexpr):
+    token = tl.program_id(0).to(tl.int64)
+    col_block = tl.program_id(1).to(tl.int64)
+    cols = col_block * BLOCK_H + tl.arange(0, BLOCK_H)
+    in_col = cols < hidden
+    base_both = token * (2 * hidden)
+    base_hm = token * hidden
+    fg = tanh(tl.load(both_ptr + base_both + cols, mask=in_col, other=0.0).to(tl.float32))
+    mg = tanh(tl.load(both_ptr + base_both + hidden + cols, mask=in_col, other=0.0).to(tl.float32))
+    h = tl.load(h_ptr + base_hm + cols, mask=in_col, other=0.0).to(tl.float32)
+    m = tl.load(m_ptr + base_hm + cols, mask=in_col, other=0.0).to(tl.float32)
+    tl.store(out_ptr + base_hm + cols, (1.0 - fg) * h + mg * m, mask=in_col)
+
+
+@triton.jit(do_not_specialize=["n_tokens"])
+def _packed_tanh_gate_bwd_kernel(
+    dout_ptr,
+    both_ptr,
+    h_ptr,
+    m_ptr,
+    dboth_ptr,
+    dh_ptr,
+    dm_ptr,
+    n_tokens,
+    hidden: tl.constexpr,
+    BLOCK_H: tl.constexpr,
+    WRITE_BOTH: tl.constexpr,
+    WRITE_H: tl.constexpr,
+    WRITE_M: tl.constexpr,
+):
+    token = tl.program_id(0).to(tl.int64)
+    col_block = tl.program_id(1).to(tl.int64)
+    cols = col_block * BLOCK_H + tl.arange(0, BLOCK_H)
+    in_col = cols < hidden
+    base_both = token * (2 * hidden)
+    base_hm = token * hidden
+    dout = tl.load(dout_ptr + base_hm + cols, mask=in_col, other=0.0).to(tl.float32)
+    fg = tanh(tl.load(both_ptr + base_both + cols, mask=in_col, other=0.0).to(tl.float32))
+    mg = tanh(tl.load(both_ptr + base_both + hidden + cols, mask=in_col, other=0.0).to(tl.float32))
+    h = tl.load(h_ptr + base_hm + cols, mask=in_col, other=0.0).to(tl.float32)
+    m = tl.load(m_ptr + base_hm + cols, mask=in_col, other=0.0).to(tl.float32)
+    if WRITE_BOTH:
+        dfg = -dout * h * (1.0 - fg * fg)
+        dmg = dout * m * (1.0 - mg * mg)
+        tl.store(dboth_ptr + base_both + cols, dfg.to(dboth_ptr.dtype.element_ty), mask=in_col)
+        tl.store(dboth_ptr + base_both + hidden + cols, dmg.to(dboth_ptr.dtype.element_ty), mask=in_col)
+    if WRITE_H:
+        tl.store(dh_ptr + base_hm + cols, (dout * (1.0 - fg)).to(dh_ptr.dtype.element_ty), mask=in_col)
+    if WRITE_M:
+        tl.store(dm_ptr + base_hm + cols, (dout * mg).to(dm_ptr.dtype.element_ty), mask=in_col)
+
+
+class _PackedTanhGateCombine(torch.autograd.Function):
+    @staticmethod
+    def forward(
+        ctx,
+        both_raw: torch.Tensor,
+        hidden_states: torch.Tensor,
+        message: torch.Tensor,
+    ) -> torch.Tensor:
+        shape = tuple(hidden_states.shape)
+        hidden = shape[-1]
+        require_shape(both_raw, (*shape[:-1], 2 * hidden), "both_raw")
+        require_shape(message, shape, "message")
+        both_c, h_c, m_c = (t.contiguous() for t in (both_raw, hidden_states, message))
+        n_tokens = h_c.numel() // hidden
+        out = torch.empty(shape, device=h_c.device, dtype=torch.float32)
+        block_h = _norm_block(hidden)
+        if n_tokens > 0:
+            _packed_tanh_gate_fwd_kernel[(n_tokens, triton.cdiv(hidden, block_h))](
+                both_c, h_c, m_c, out, n_tokens, hidden, BLOCK_H=block_h
+            )
+        ctx.block_h = block_h
+        ctx.save_for_backward(both_c, h_c, m_c)
+        return out
+
+    @staticmethod
+    @once_differentiable
+    def backward(ctx, grad_out: torch.Tensor):
+        both_c, h_c, m_c = ctx.saved_tensors
+        need_both, need_h, need_m = ctx.needs_input_grad
+        hidden = h_c.shape[-1]
+        n_tokens = h_c.numel() // hidden
+        dboth = torch.empty_like(both_c) if need_both else None
+        dh = torch.empty_like(h_c) if need_h else None
+        dm = torch.empty_like(m_c) if need_m else None
+        if n_tokens > 0 and (need_both or need_h or need_m):
+            _packed_tanh_gate_bwd_kernel[(n_tokens, triton.cdiv(hidden, ctx.block_h))](
+                grad_out.contiguous(),
+                both_c,
+                h_c,
+                m_c,
+                dboth if need_both else both_c,
+                dh if need_h else h_c,
+                dm if need_m else m_c,
+                n_tokens,
+                hidden,
+                BLOCK_H=ctx.block_h,
+                WRITE_BOTH=bool(need_both),
+                WRITE_H=bool(need_h),
+                WRITE_M=bool(need_m),
+            )
+        return dboth, dh, dm
+
+
+@torch.compiler.disable
+def packed_tanh_gate_combine(
+    both_raw: torch.Tensor,
+    hidden_states: torch.Tensor,
+    message: torch.Tensor,
+) -> torch.Tensor:
+    """``(1 - tanh(both_raw[..., :H])) * hidden_states.float() + tanh(both_raw[..., H:]) * message.float()`` in fp32."""
+    return _PackedTanhGateCombine.apply(both_raw, hidden_states, message)
+
+
 def warm_attention_residual_kernel(
     device: torch.device,
     block_dtype: torch.dtype,
@@ -789,3 +905,6 @@ def warm_message_gate_kernels(
     mg = torch.zeros((1, hidden), device=device, dtype=gate_raw_dtype, requires_grad=True)
     combined = tanh_gate_combine(fg, mg, h, m)
     torch.autograd.grad(combined, (fg, mg, h, m), torch.ones_like(combined))
+    both = torch.zeros((1, 2 * hidden), device=device, dtype=proj_dtype, requires_grad=True)
+    packed_combined = packed_tanh_gate_combine(both, h, m)
+    torch.autograd.grad(packed_combined, (both, h, m), torch.ones_like(packed_combined))

@@ -15,6 +15,9 @@ from torch.nn.attention.flex_attention import AuxRequest, BlockMask, create_bloc
 from transformers.masking_utils import ALL_MASK_ATTENTION_FUNCTIONS, eager_mask, flash_attention_mask
 from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 
+from halo.env import env_flag
+from halo.kernels.inkling2_conv import sink_scale_transpose, warm_sink_scale_transpose_kernel
+
 logger = logging.getLogger(__name__)
 
 INKLING2_RELATIVE_FLEX = "inkling2_relative_flex"
@@ -22,6 +25,7 @@ INKLING2_RELATIVE_FLEX = "inkling2_relative_flex"
 # Set on the forward's ``position_ids``, so every layer and the checkpoint recompute share the masks and they are freed
 # with the forward.
 _BLOCK_MASKS_ATTR = "_inkling2_relative_flex_block_masks"
+_BATCHED_MASK_ATTR = "_inkling2_relative_flex_batched_masks"
 
 # Inkling-2-Mini's are transformers' copies of Inkling 2's, classes of their own.
 _ATTENTION_CLASSES = (
@@ -47,6 +51,10 @@ _MIN_ROW_LENGTH = _TILE + 1
 _compiled_flex = torch.compile(flex_attention, dynamic=True)
 # Compiled, the mask function fuses into the block reduction, so no dense ``[q_len, kv_len]`` mask is built.
 _compiled_block_mask = torch.compile(create_block_mask, dynamic=True)
+# Separate compiled graphs for CUDA ``batch >= 2`` calls, warmed at a batch size distinct from head/extent counts so
+# Dynamo never unifies ``B`` with ``H``, ``KV`` or ``rel_extent`` while ``batch == 1`` keeps its own graph.
+_compiled_flex_batched = torch.compile(flex_attention, dynamic=True)
+_compiled_block_mask_batched = torch.compile(create_block_mask, dynamic=True)
 
 
 class _WarmupCall(NamedTuple):
@@ -112,6 +120,43 @@ def _row_block_masks(
     ]
     cache[key] = (padding_mask, block_masks)
     return block_masks
+
+
+def _batched_block_mask(
+    position_ids: torch.Tensor, padding_mask: torch.Tensor | None, window: int | None, batch: int, length: int
+) -> BlockMask:
+    """Single batched ``BlockMask`` of ``B=batch`` over ``max(length, _MIN_ROW_LENGTH)`` tokens for CUDA ``batch >= 2``."""
+    cache = getattr(position_ids, _BATCHED_MASK_ATTR, None)
+    if cache is None:
+        cache = {}
+        setattr(position_ids, _BATCHED_MASK_ATTR, cache)
+    key = (window, batch, length)
+    entry = cache.get(key)
+    if entry is not None and entry[0] is padding_mask:
+        return entry[1]
+
+    first = _first_keys(position_ids, window, batch, length)
+    if padding_mask is None:
+        valid = torch.ones(batch, length, dtype=torch.int32, device=first.device)
+    else:
+        valid = padding_mask.bool().to(torch.int32)
+    if length < _MIN_ROW_LENGTH:
+        tail = torch.arange(length, _MIN_ROW_LENGTH, device=first.device, dtype=first.dtype)
+        first = torch.cat([first, tail.expand(batch, -1)], dim=-1)
+        valid = torch.nn.functional.pad(valid, (0, _MIN_ROW_LENGTH - length), value=1)
+    first_c = first.contiguous()
+    valid_c = valid.contiguous()
+    padded_len = first_c.shape[1]
+
+    def mask_mod(b, h, q_idx, kv_idx):
+        return (kv_idx <= q_idx) & (kv_idx >= first_c[b, q_idx]) & (valid_c[b, kv_idx] > 0)
+
+    with torch.no_grad(), torch.autocast(first_c.device.type, enabled=False):
+        block_mask = _compiled_block_mask_batched(
+            mask_mod, B=batch, H=None, Q_LEN=padded_len, KV_LEN=padded_len, device=first_c.device
+        )
+    cache[key] = (padding_mask, block_mask)
+    return block_mask
 
 
 def _relative_score_mod(position_bias: torch.Tensor):
@@ -193,7 +238,17 @@ def inkling2_relative_flex_attention(
         position_ids = torch.arange(length, device=query.device).unsqueeze(0)
     if attention_mask is not None and attention_mask.dim() != 2:
         raise ValueError(f"{INKLING2_RELATIVE_FLEX} takes a 2D padding mask, got shape {tuple(attention_mask.shape)}.")
-    block_masks = _row_block_masks(position_ids, attention_mask, sliding_window, batch, length)
+    use_cuda_fast = query.is_cuda and env_flag("HALO_INKLING2_KERNELS", True)
+    batched_mask = (
+        _batched_block_mask(position_ids, attention_mask, sliding_window, batch, length)
+        if (use_cuda_fast and batch >= 2)
+        else None
+    )
+    block_masks = (
+        None
+        if batched_mask is not None
+        else _row_block_masks(position_ids, attention_mask, sliding_window, batch, length)
+    )
     padding = max(_MIN_ROW_LENGTH - length, 0)
     if padding:
         query, key, value = (torch.nn.functional.pad(t, (0, 0, 0, padding)) for t in (query, key, value))
@@ -210,8 +265,24 @@ def inkling2_relative_flex_attention(
         query, key, value, position_bias = (
             t if t.requires_grad else t.detach().requires_grad_() for t in (query, key, value, position_bias)
         )
+    if batched_mask is not None:
+        with torch.set_grad_enabled(records_grad), torch.autocast(query.device.type, enabled=False):
+            out, aux = _compiled_flex_batched(
+                query,
+                key,
+                value,
+                score_mod=_relative_score_mod(position_bias),
+                block_mask=batched_mask,
+                scale=scaling,
+                enable_gqa=key.shape[1] != query.shape[1],
+                return_aux=AuxRequest(lse=True),
+                kernel_options=None if query.dtype == torch.float32 else _KERNEL_OPTIONS,
+            )
+        return sink_scale_transpose(out, aux.lse, sinks, length), None
+
     outputs, normalizers = [], []
     with torch.set_grad_enabled(records_grad), torch.autocast(query.device.type, enabled=False):
+        assert block_masks is not None
         for row, block_mask in enumerate(block_masks):
             out, aux = _compiled_flex(
                 query[row : row + 1],
@@ -226,6 +297,10 @@ def inkling2_relative_flex_attention(
             )
             outputs.append(out)
             normalizers.append(aux.lse)
+    if use_cuda_fast:
+        out_full = outputs[0] if len(outputs) == 1 else torch.cat(outputs)
+        lse_full = normalizers[0] if len(normalizers) == 1 else torch.cat(normalizers)
+        return sink_scale_transpose(out_full, lse_full, sinks, length), None
     out = torch.cat(outputs)[:, :, :length]
     lse = torch.cat(normalizers)[:, :, :length]
     # A query with no key in reach has lse -inf, so a zero share: it attends to the sink alone, as on the eager path.
@@ -292,6 +367,29 @@ def warm_inkling2_relative_flex_kernels(
             )
             if records_grad:
                 out.sum().backward()
+        if device.type == "cuda" and env_flag("HALO_INKLING2_KERNELS", True):
+            warm_sink_scale_transpose_kernel(device, dtype, call.heads, call.head_dim)
+            avoid = {call.heads, call.kv_heads, call.head_dim, call.extent}
+            warm_b = next(b for b in range(3, 32) if b not in avoid)
+            batched_positions = torch.arange(seq, device=device).unsqueeze(0)
+            for records_grad in (True, False):
+
+                def bzeros(*shape, records_grad=records_grad) -> torch.Tensor:
+                    return torch.zeros(shape, device=device, dtype=dtype, requires_grad=records_grad)
+
+                out_b, _ = inkling2_relative_flex_attention(
+                    None,
+                    bzeros(warm_b, call.heads, seq, call.head_dim),
+                    bzeros(warm_b, call.kv_heads, seq, call.head_dim),
+                    bzeros(warm_b, call.kv_heads, seq, call.head_dim),
+                    None,
+                    call.scaling,
+                    position_bias=bzeros(warm_b, seq, call.heads, call.extent).transpose(1, 2),
+                    sinks=bzeros(warm_b, seq, call.heads).transpose(1, 2).unsqueeze(-1),
+                    position_ids=batched_positions,
+                )
+                if records_grad:
+                    out_b.sum().backward()
     logger.info(
         f"Compiled the {INKLING2_RELATIVE_FLEX} FlexAttention kernels of {len(calls)} call(s) (training and "
         "forward-only)"

@@ -18,9 +18,16 @@ from transformers.loss.loss_utils import ForCausalLMLoss
 
 from halo.env import env_flag
 from halo.kernels.fused_glu import GluCombine, fused_glu_enabled
+from halo.kernels.inkling2_conv import (
+    dynamic_short_conv1d,
+    short_conv1d,
+    warm_dynamic_short_conv_kernels,
+    warm_short_conv_kernels,
+)
 from halo.kernels.inkling2_residual import (
     attention_residual,
     dual_rms_norm_cat,
+    packed_tanh_gate_combine,
     tanh_gate_combine,
     warm_attention_residual_kernel,
     warm_message_gate_kernels,
@@ -46,6 +53,9 @@ UPSTREAM_MESSAGE_ATTENTION_RESIDUAL_FORWARD = inkling2_loop_modeling.Inkling2Loo
 # whether a row restarts.
 _CROSSING_TAPS_ATTR = "_inkling2_crossing_taps"
 _RESTARTS_ATTR = "_inkling2_restarts"
+_DOC_POS_I32_ATTR = "_inkling2_doc_pos_i32"
+_CONV_MASK_U8_ATTR = "_inkling2_conv_mask_u8"
+_PACKED_GATE_CACHE_ATTR = "_inkling2_packed_gate_proj_cache"
 
 _UNWEIGHTED_NORM_FORWARDS = (
     inkling2_modeling.Inkling2UnweightedRMSNorm.forward,
@@ -163,11 +173,49 @@ def _gate_projection(linear: nn.Module, inputs: torch.Tensor) -> torch.Tensor:
     return linear(inputs.to(linear.weight.dtype)).float()
 
 
+def _can_pack_gate_projs(module: nn.Module) -> bool:
+    fg, mg = module.forget_gate_proj, module.message_gate_proj
+    return (
+        type(fg) is nn.Linear
+        and type(mg) is nn.Linear
+        and type(fg).forward is nn.Linear.forward
+        and type(mg).forward is nn.Linear.forward
+        and fg.bias is None
+        and mg.bias is None
+        and _has_no_hooks(fg)
+        and _has_no_hooks(mg)
+        and type(fg.weight) is nn.Parameter
+        and type(mg.weight) is nn.Parameter
+        and fg.weight.dtype == mg.weight.dtype
+        and fg.weight.dtype in _SUPPORTED_DTYPES
+        and (not fg.weight.numel() or bool(fg.weight.data_ptr()))
+        and (not mg.weight.numel() or bool(mg.weight.data_ptr()))
+    )
+
+
+def _packed_gate_weight(module: nn.Module) -> torch.Tensor:
+    fg_w, mg_w = module.forget_gate_proj.weight, module.message_gate_proj.weight
+    if fg_w.requires_grad or mg_w.requires_grad:
+        return torch.cat([fg_w, mg_w], dim=0)
+    key = (fg_w._version, mg_w._version, fg_w.data_ptr(), mg_w.data_ptr(), fg_w.dtype)
+    cached = getattr(module, _PACKED_GATE_CACHE_ATTR, None)
+    if cached is None or cached[0] != key:
+        packed = torch.cat([fg_w.detach(), mg_w.detach()], dim=0).contiguous()
+        setattr(module, _PACKED_GATE_CACHE_ATTR, (key, packed))
+        return packed
+    return cached[1]
+
+
 def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
     """Inkling-2-Mini's ``(1 - forget) * hidden + gain * message``. Upstream runs the two gate projections on fp32
     inputs against the weights it pins to fp32, which the run dtype casts."""
     if _can_fuse_message_gate(self, hidden_states, message):
         gate_in = dual_rms_norm_cat(hidden_states, message, self.norm.eps, self.down_proj.weight.dtype)
+        if _can_pack_gate_projs(self):
+            packed_w = _packed_gate_weight(self)
+            gate_hidden = self.down_proj(gate_in).to(packed_w.dtype)
+            both_raw = F.linear(gate_hidden, packed_w)
+            return packed_tanh_gate_combine(both_raw, hidden_states, message)
         gate_hidden_states = self.down_proj(gate_in).float()
         forget_raw = _gate_projection(self.forget_gate_proj, gate_hidden_states)
         message_raw = _gate_projection(self.message_gate_proj, gate_hidden_states)
@@ -593,12 +641,82 @@ def _layer_crossing_taps(convolution, hidden_states: torch.Tensor) -> tuple[tupl
     return taps
 
 
+def _conv_mask_u8(conv_mask: torch.Tensor | None) -> torch.Tensor | None:
+    if conv_mask is None:
+        return None
+    cached = getattr(conv_mask, _CONV_MASK_U8_ATTR, None)
+    if cached is None:
+        cached = (conv_mask != 0).to(torch.uint8).contiguous()
+        setattr(conv_mask, _CONV_MASK_U8_ATTR, cached)
+    return cached
+
+
+def _conv_doc_positions_i32(convolution: nn.Module, hidden_states: torch.Tensor) -> torch.Tensor | None:
+    positions = getattr(convolution, "document_positions", None)
+    if positions is None or positions.dim() != 2 or convolution.conv_kernel_size <= 1:
+        return None
+    if positions.shape[0] != 1:
+        if _has_restart(positions):
+            raise ValueError(
+                f"position_ids of shape {tuple(positions.shape)} restart inside a row: the short convolutions stop "
+                "their taps at document starts on one [1, N] row only; packed documents run as one [1, N] row."
+            )
+        return None
+    if hidden_states.shape[0] != 1:
+        if crossing_taps(positions, convolution.conv_kernel_size):
+            raise ValueError(
+                f"A batch of {hidden_states.shape[0]} rows shares one position_ids row that restarts; packed documents "
+                "run as one [1, N] row."
+            )
+        return None
+    doc_i32 = getattr(positions, _DOC_POS_I32_ATTR, None)
+    if doc_i32 is None:
+        doc_i32 = positions[0].to(torch.int32).contiguous()
+        setattr(positions, _DOC_POS_I32_ATTR, doc_i32)
+    return doc_i32
+
+
+def _can_fuse_short_conv(
+    module: nn.Module, hidden_states: torch.Tensor, cache, kwargs: dict, *, is_dynamic: bool
+) -> bool:
+    if not (
+        uses_inkling2_kernels()
+        and hidden_states.is_cuda
+        and cache is None
+        and kwargs.get("seq_idx") is None
+        and hidden_states.dtype in _SUPPORTED_DTYPES
+        and _has_no_hooks(module)
+    ):
+        return False
+    if is_dynamic:
+        sw = module.static_weight
+        return (
+            sw.is_cuda
+            and sw.dtype in _SUPPORTED_DTYPES
+            and type(sw) is nn.Parameter
+            and (not sw.numel() or bool(sw.data_ptr()))
+        )
+    conv = module.conv1d
+    return (
+        _has_no_hooks(conv)
+        and conv.weight.is_cuda
+        and conv.weight.dtype in _SUPPORTED_DTYPES
+        and type(conv.weight) is nn.Parameter
+        and (not conv.weight.numel() or bool(conv.weight.data_ptr()))
+        and (conv.bias is None or (type(conv.bias) is nn.Parameter and conv.bias.dtype in _SUPPORTED_DTYPES))
+    )
+
+
 def _short_convolution_forward(upstream):
-    """On a packed row, the upstream convolution less the taps that reach into the previous document; a row holding
-    one document runs the upstream forward."""
+    """On CUDA without a cache, runs the channel-last Triton short convolution directly on ``[B, S, D]``; otherwise
+    runs the upstream convolution less any taps reaching into a packed row's previous document."""
 
     @takes_legacy_cache_names
     def forward(self, hidden_states, dynamic_input=None, cache=None, conv_mask=None, cache_offset=0, **kwargs):
+        if _can_fuse_short_conv(self, hidden_states, cache, kwargs, is_dynamic=False):
+            doc_pos_i32 = _conv_doc_positions_i32(self, hidden_states)
+            mask_u8 = _conv_mask_u8(conv_mask)
+            return short_conv1d(hidden_states, self.conv1d.weight.squeeze(1), self.conv1d.bias, mask_u8, doc_pos_i32)
         taps = () if cache is not None else _layer_crossing_taps(self, hidden_states)
         if not taps:
             return upstream(
@@ -626,11 +744,19 @@ def _short_convolution_forward(upstream):
 
 
 def _dynamic_short_convolution_forward(upstream):
-    """On a packed row, the upstream convolution with each tap's weight zeroed where it reaches into the previous
-    document; a row holding one document runs the upstream forward."""
+    """On CUDA without a cache, runs the channel-last Triton dynamic short convolution directly on ``[B, S, D]``;
+    otherwise runs the upstream convolution with packed-document crossing taps zeroed."""
 
     @takes_legacy_cache_names
     def forward(self, hidden_states, dynamic_input, cache=None, conv_mask=None, cache_offset=0, **kwargs):
+        if _can_fuse_short_conv(self, hidden_states, cache, kwargs, is_dynamic=True):
+            doc_pos_i32 = _conv_doc_positions_i32(self, hidden_states)
+            mask_u8 = _conv_mask_u8(conv_mask)
+            batch_size, seq_len, _ = hidden_states.shape
+            dyn_weights = self.weight_proj(dynamic_input).view(batch_size, seq_len, self.num_heads, self.conv_kernel_size)
+            return dynamic_short_conv1d(
+                hidden_states, self.static_weight, dyn_weights, mask_u8, doc_pos_i32, self.num_heads
+            )
         taps = () if cache is not None else _layer_crossing_taps(self, hidden_states)
         if not taps:
             return upstream(
@@ -721,6 +847,32 @@ def warm_inkling2_residuals(model: nn.Module) -> None:
         warm_attention_residual_kernel(device, b_dt, p_dt, q_dt, bf, qc, hidden, eps, train_query=train_q)
     for h_dt, m_dt, proj_dt, raw_dt, eps in sorted(gate_shapes, key=str):
         warm_message_gate_kernels(device, h_dt, m_dt, proj_dt, raw_dt, hidden, eps)
+
+    short_conv_shapes: set[tuple] = set()
+    dyn_conv_shapes: set[tuple] = set()
+    short_conv_cls = (inkling2_modeling.Inkling2ShortConvolution, inkling2_loop_modeling.Inkling2LoopShortConvolution)
+    dyn_conv_cls = (
+        inkling2_modeling.Inkling2DynamicShortConvolution,
+        inkling2_loop_modeling.Inkling2LoopDynamicShortConvolution,
+    )
+    for module in backbone.modules():
+        if isinstance(module, short_conv_cls):
+            w = module.conv1d.weight
+            if w.dtype in _SUPPORTED_DTYPES:
+                has_b = module.conv1d.bias is not None
+                train_w = bool(w.requires_grad or (has_b and module.conv1d.bias.requires_grad))
+                short_conv_shapes.add((embed_dtype, w.dtype, w.shape[0], w.shape[-1], has_b, train_w))
+        elif isinstance(module, dyn_conv_cls):
+            sw = module.static_weight
+            dyn_dt = module.weight_proj.weight.dtype
+            if sw.dtype in _SUPPORTED_DTYPES and dyn_dt in _SUPPORTED_DTYPES:
+                hdim = sw.shape[-1] // module.num_heads
+                dyn_conv_shapes.add((embed_dtype, sw.dtype, dyn_dt, module.num_heads, hdim, sw.shape[0], bool(sw.requires_grad)))
+
+    for x_dt, w_dt, ch, ks, has_b, train_w in sorted(short_conv_shapes, key=str):
+        warm_short_conv_kernels(device, x_dt, w_dt, ch, ks, has_bias=has_b, train_weight=train_w)
+    for x_dt, sw_dt, dyn_dt, nh, hd, ks, train_sw in sorted(dyn_conv_shapes, key=str):
+        warm_dynamic_short_conv_kernels(device, x_dt, sw_dt, dyn_dt, nh, hd, ks, train_static=train_sw)
 
     lm_head = getattr(model, "lm_head", None)
     softcap_mod = getattr(model, "logit_softcap", None)
