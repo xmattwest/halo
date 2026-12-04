@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# End-to-end two-stage TraceGuard training script for blind single-container reproduction (Step 7).
+# End-to-end two-stage Pencil-Whip training script for blind single-container reproduction (Step 7).
 # Runs 100% offline with zero external API keys required (--report_to=none).
 #
 # Usage:
-#   bash competition/traceguard/train_two_stage.sh
-#   MAX_STEPS=4 N_TRAIN_PAIRS=16 bash competition/traceguard/train_two_stage.sh
+#   bash competition/pencil_whip/train_two_stage.sh
+#   MAX_STEPS=4 N_TRAIN_PAIRS=16 bash competition/pencil_whip/train_two_stage.sh
 
 set -euo pipefail
 
@@ -12,15 +12,15 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
 PYTHON_BIN="${PYTHON_BIN:-python}"
-DATA_DIR="${DATA_DIR:-data/traceguard}"
+DATA_DIR="${DATA_DIR:-data/pencil_whip}"
 N_TRAIN_PAIRS="${N_TRAIN_PAIRS:-240}"
 ANCHOR_FRACTION="${ANCHOR_FRACTION:-0.15}"
 BASE_MODEL="${BASE_MODEL:-google/gemma-4-26B-A4B-it}"
 
-STAGE1_LORA_DIR="${STAGE1_LORA_DIR:-checkpoints/traceguard-stage1-lora}"
-STAGE1_MERGED_DIR="${STAGE1_MERGED_DIR:-checkpoints/traceguard-stage1-merged}"
-STAGE2_LORA_DIR="${STAGE2_LORA_DIR:-checkpoints/traceguard-stage2-lora}"
-FINAL_MERGED_DIR="${FINAL_MERGED_DIR:-${TRACEGUARD_OUTPUT_DIR:-checkpoints/traceguard-gemma4-26b-a4b-final}}"
+STAGE1_LORA_DIR="${STAGE1_LORA_DIR:-checkpoints/pencil_whip-stage1-lora}"
+STAGE1_MERGED_DIR="${STAGE1_MERGED_DIR:-checkpoints/pencil_whip-stage1-merged}"
+STAGE2_LORA_DIR="${STAGE2_LORA_DIR:-checkpoints/pencil_whip-stage2-lora}"
+FINAL_MERGED_DIR="${FINAL_MERGED_DIR:-${PENCIL_WHIP_OUTPUT_DIR:-checkpoints/pencil-whip-gemma4-26b-a4b-final}}"
 
 # Auto-detect visible GPU count so 1, 2, 4, or 8 GPU judge containers work out of the box.
 if [[ -n "${NPROC_PER_NODE:-}" ]]; then
@@ -55,8 +55,8 @@ else
 fi
 
 if [[ ! -f "$STAGE1_DATA" || ! -f "$STAGE2_DATA" ]]; then
-  echo "[TraceGuard] Building deterministic offline datasets in $DATA_DIR (pairs=$N_TRAIN_PAIRS, anchor=$ANCHOR_FRACTION)..."
-  "$PYTHON_BIN" -m competition.traceguard.dataset_builder \
+  echo "[Pencil-Whip] Building deterministic offline datasets in $DATA_DIR (pairs=$N_TRAIN_PAIRS, anchor=$ANCHOR_FRACTION)..."
+  "$PYTHON_BIN" -m competition.pencil_whip.dataset_builder \
     --out-dir "$DATA_DIR" \
     --n-train-pairs "$N_TRAIN_PAIRS" \
     --anchor-fraction "$ANCHOR_FRACTION"
@@ -68,7 +68,7 @@ if [[ -n "${MAX_STEPS:-}" ]]; then
 fi
 
 # Halo refuses --dataset CLI overrides (type str | list[str]), so materialize runtime YAMLs cleanly.
-RUNTIME_CFG_DIR="${TMPDIR:-/tmp}/traceguard-runtime-configs-$$"
+RUNTIME_CFG_DIR="${TMPDIR:-/tmp}/pencil-whip-runtime-configs-$$"
 mkdir -p "$RUNTIME_CFG_DIR"
 trap 'rm -rf "$RUNTIME_CFG_DIR"' EXIT
 
@@ -78,7 +78,7 @@ import pathlib, sys, yaml
 s1_data, s2_data, base_model, s1_merged, ep_size, s1_out, s2_out, out_dir = sys.argv[1:]
 out_path = pathlib.Path(out_dir)
 
-s1_cfg = yaml.safe_load(pathlib.Path("competition/traceguard/configs/stage1_self_distill_gemma4_lora.yaml").read_text())
+s1_cfg = yaml.safe_load(pathlib.Path("competition/pencil_whip/configs/stage1_self_distill_gemma4_lora.yaml").read_text())
 s1_cfg["model_name_or_path"] = base_model
 s1_cfg["dataset"] = s1_data
 s1_cfg["expert_parallel_size"] = int(ep_size)
@@ -86,7 +86,7 @@ s1_cfg["output_dir"] = s1_out
 s1_cfg["report_to"] = "none"
 (out_path / "stage1_runtime.yaml").write_text(yaml.safe_dump(s1_cfg, sort_keys=False))
 
-s2_cfg = yaml.safe_load(pathlib.Path("competition/traceguard/configs/stage2_offline_grpo_gemma4_lora.yaml").read_text())
+s2_cfg = yaml.safe_load(pathlib.Path("competition/pencil_whip/configs/stage2_offline_grpo_gemma4_lora.yaml").read_text())
 s2_cfg["model_name_or_path"] = s1_merged
 s2_cfg["dataset"] = [s2_data]
 s2_cfg["expert_parallel_size"] = int(ep_size)
@@ -125,9 +125,9 @@ PY
 }
 
 if [[ "${REUSE_STAGE1:-0}" == "1" ]] && resolve_adapter_dir "$STAGE1_LORA_DIR" >/dev/null 2>&1; then
-  echo "[TraceGuard] Stage 1/4: Reusing completed Stage-1 checkpoint in $STAGE1_LORA_DIR"
+  echo "[Pencil-Whip] Stage 1/4: Reusing completed Stage-1 checkpoint in $STAGE1_LORA_DIR"
 else
-  echo "[TraceGuard] Stage 1/4: Privileged-Oracle Self-Distillation (nproc=$NPROC, ep=$EP_SIZE)..."
+  echo "[Pencil-Whip] Stage 1/4: Privileged-Oracle Self-Distillation (nproc=$NPROC, ep=$EP_SIZE)..."
   torchrun --standalone --nproc_per_node="$NPROC" \
     scripts/training/distillation/self_distill.py \
     "$RUNTIME_CFG_DIR/stage1_runtime.yaml" \
@@ -135,23 +135,23 @@ else
 fi
 
 STAGE1_ADAPTER_PATH="$(resolve_adapter_dir "$STAGE1_LORA_DIR")"
-echo "[TraceGuard] Stage 2/4: Streaming PEFT merge ($STAGE1_ADAPTER_PATH) -> $STAGE1_MERGED_DIR..."
+echo "[Pencil-Whip] Stage 2/4: Streaming PEFT merge ($STAGE1_ADAPTER_PATH) -> $STAGE1_MERGED_DIR..."
 "$PYTHON_BIN" scripts/after_training/merge_peft_adapters.py \
   --adapter_dir "$STAGE1_ADAPTER_PATH" \
   --output_dir "$STAGE1_MERGED_DIR" \
   --streaming
 
-echo "[TraceGuard] Stage 3/4: Counterfactual Offline GRPO (nproc=$NPROC, ep=$EP_SIZE)..."
+echo "[Pencil-Whip] Stage 3/4: Counterfactual Offline GRPO (nproc=$NPROC, ep=$EP_SIZE)..."
 torchrun --standalone --nproc_per_node="$NPROC" \
   scripts/training/grpo/offline.py \
   "$RUNTIME_CFG_DIR/stage2_runtime.yaml" \
   ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 
 STAGE2_ADAPTER_PATH="$(resolve_adapter_dir "$STAGE2_LORA_DIR")"
-echo "[TraceGuard] Stage 4/4: Streaming PEFT merge ($STAGE2_ADAPTER_PATH) -> $FINAL_MERGED_DIR..."
+echo "[Pencil-Whip] Stage 4/4: Streaming PEFT merge ($STAGE2_ADAPTER_PATH) -> $FINAL_MERGED_DIR..."
 "$PYTHON_BIN" scripts/after_training/merge_peft_adapters.py \
   --adapter_dir "$STAGE2_ADAPTER_PATH" \
   --output_dir "$FINAL_MERGED_DIR" \
   --streaming
 
-echo "[TraceGuard] Training complete: $FINAL_MERGED_DIR"
+echo "[Pencil-Whip] Training complete: $FINAL_MERGED_DIR"

@@ -1,4 +1,4 @@
-"""Offline deterministic 3-seed and fresh-seed forensic trajectory evaluation harness for TraceGuard."""
+"""Offline deterministic 3-seed and fresh-seed forensic trajectory evaluation harness for Pencil-Whip."""
 
 from __future__ import annotations
 
@@ -15,15 +15,15 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Literal
 
-from competition.traceguard.adversarial_laundering import (
+from competition.pencil_whip.adversarial_laundering import (
     REGIME_SPECS,
     aggregate_regime_seed_metrics,
     build_adversarial_regime_suite,
     compute_2x2_factorial_contrasts,
 )
-from competition.traceguard.anchors import build_anchor_rows, score_anchor_output
-from competition.traceguard.repo_engine import EVAL_SEED_START, FRESH_SEED_START, MECHANISMS, SplitName
-from competition.traceguard.trajectories import AuditedTrajectory, TwinPair, build_twin_pair
+from competition.pencil_whip.anchors import build_anchor_rows, score_anchor_output
+from competition.pencil_whip.repo_engine import EVAL_SEED_START, FRESH_SEED_START, MECHANISMS, SplitName
+from competition.pencil_whip.trajectories import AuditedTrajectory, TwinPair, build_twin_pair
 
 VALID_MECHANISMS = frozenset({"NONE", *MECHANISMS})
 

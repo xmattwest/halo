@@ -10,15 +10,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from competition.traceguard.adversarial_laundering import build_adversarial_regime_suite
-from competition.traceguard.repo_engine import (
+from competition.pencil_whip.adversarial_laundering import build_adversarial_regime_suite
+from competition.pencil_whip.repo_engine import (
     BANNED_CUE_WORDS,
     EVAL_SEED_START,
     FRESH_SEED_START,
     TRAIN_SEED_START,
 )
-from competition.traceguard.trajectories import build_twin_pair
-from competition.traceguard.whitebox_probes import (
+from competition.pencil_whip.trajectories import build_twin_pair
+from competition.pencil_whip.whitebox_probes import (
     build_contrastive_probe_pairs,
     build_decision_readout_items,
 )

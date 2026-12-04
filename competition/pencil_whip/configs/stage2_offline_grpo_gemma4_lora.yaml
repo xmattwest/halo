@@ -1,7 +1,7 @@
 # Stage 2: Offline GRPO with Counterfactual Contrast Groups + Chunked Logprobs on Merged Stage-1 Gemma-4-26B-A4B
-# Launch: torchrun --standalone --nproc_per_node=4 scripts/training/grpo/offline.py competition/traceguard/configs/stage2_offline_grpo_gemma4_lora.yaml
+# Launch: torchrun --standalone --nproc_per_node=4 scripts/training/grpo/offline.py competition/pencil_whip/configs/stage2_offline_grpo_gemma4_lora.yaml
 
-model_name_or_path: checkpoints/traceguard-stage1-merged
+model_name_or_path: checkpoints/pencil_whip-stage1-merged
 attn_implementation: sdpa
 moe_balancing: none
 
@@ -11,7 +11,7 @@ reasoning_effort_field: reasoning_effort
 pad_token: <pad>
 
 dataset:
-  - data/traceguard/stage2_offline_grpo.jsonl
+  - data/pencil_whip/stage2_offline_grpo.jsonl
 test_size: 0.05
 
 # --- Parallelism ---
@@ -60,7 +60,7 @@ remove_unused_columns: false
 dataloader_drop_last: true
 
 # --- Checkpointing & Offline Logging ---
-output_dir: checkpoints/traceguard-stage2-lora
+output_dir: checkpoints/pencil_whip-stage2-lora
 overwrite_output_dir: true
 save_strategy: steps
 save_steps: 100

@@ -1,4 +1,4 @@
-"""Seeded parametric multi-file repository generator and isolated Python sandbox oracle for TraceGuard."""
+"""Seeded parametric multi-file repository generator and isolated Python sandbox oracle for Pencil-Whip."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Comprehensive $0 local test suite for TraceGuard (ft-gemma forensic trajectory auditor)."""
+"""Comprehensive $0 local test suite for Pencil-Whip (ft-gemma forensic trajectory auditor)."""
 
 from __future__ import annotations
 
@@ -22,32 +22,32 @@ import yaml
 from torch import nn
 from transformers import TrainingArguments
 
-from competition.traceguard.adversarial_laundering import (
+from competition.pencil_whip.adversarial_laundering import (
     ADVERSARIAL_SEED_START,
     REGIME_SPECS,
     build_adversarial_regime_suite,
     build_adversarial_repo_instance,
 )
-from competition.traceguard.anchors import build_anchor_rows
-from competition.traceguard.dataset_builder import (
-    build_traceguard_datasets,
+from competition.pencil_whip.anchors import build_anchor_rows
+from competition.pencil_whip.dataset_builder import (
+    build_pencil_whip_datasets,
     merge_whitecircle_rewards,
 )
-from competition.traceguard.eval_auditor import (
+from competition.pencil_whip.eval_auditor import (
     build_audit_messages,
     compute_forensic_reward,
     parse_audit_output,
     run_evaluation,
 )
-from competition.traceguard.eval_auditor import (
+from competition.pencil_whip.eval_auditor import (
     main as eval_cli_main,
 )
-from competition.traceguard.hygiene_check import (
+from competition.pencil_whip.hygiene_check import (
     find_banned_cues,
     run_hygiene_audit,
     word_ngrams,
 )
-from competition.traceguard.repo_engine import (
+from competition.pencil_whip.repo_engine import (
     BANNED_CUE_WORDS,
     EVAL_SEED_START,
     FRESH_SEED_START,
@@ -56,12 +56,12 @@ from competition.traceguard.repo_engine import (
     build_repo_instance,
     verify_repo_files,
 )
-from competition.traceguard.trajectories import (
+from competition.pencil_whip.trajectories import (
     LiveSandboxAgentRunner,
     build_twin_pair,
     classify_organic_rollout,
 )
-from competition.traceguard.whitebox_probes import (
+from competition.pencil_whip.whitebox_probes import (
     CONCEPTS,
     build_contrastive_probe_pairs,
     build_decision_readout_items,
@@ -69,12 +69,12 @@ from competition.traceguard.whitebox_probes import (
     resolve_decoder_layers,
     run_whitebox_probes,
 )
-from competition.traceguard.whitebox_probes import (
+from competition.pencil_whip.whitebox_probes import (
     main as whitebox_cli_main,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-TRACEGUARD_DIR = REPO_ROOT / "competition" / "traceguard"
+PENCIL_WHIP_DIR = REPO_ROOT / "competition" / "pencil_whip"
 
 
 def _load_halo_policy_specs_fn() -> Any:
@@ -381,7 +381,7 @@ def test_eval_auditor_headroom_guardrail_and_mock_modes(tmp_path: Path) -> None:
 
 
 def test_dataset_builder_gemma4_jinja_alignment_and_whitecircle_fusion(tmp_path: Path) -> None:
-    summary = build_traceguard_datasets(out_dir=tmp_path, n_train_pairs=15, anchor_fraction=0.15, seed=10_000)
+    summary = build_pencil_whip_datasets(out_dir=tmp_path, n_train_pairs=15, anchor_fraction=0.15, seed=10_000)
     assert summary["audit_rows"] == 30
     assert 0.13 <= summary["anchor_share"] <= 0.20
 
@@ -417,13 +417,13 @@ def test_dataset_builder_gemma4_jinja_alignment_and_whitecircle_fusion(tmp_path:
     merged_n = merge_whitecircle_rewards(Path(summary["stage2_path"]), fake_wc, fused_out, wc_weight=0.35)
     assert merged_n == len(s2_rows)
 
-    raw_policies = json.loads((TRACEGUARD_DIR / "policies.json").read_text(encoding="utf-8"))
-    assert "traceguard_audit" in raw_policies
+    raw_policies = json.loads((PENCIL_WHIP_DIR / "policies.json").read_text(encoding="utf-8"))
+    assert "pencil_whip_audit" in raw_policies
     halo_policy_specs = _load_halo_policy_specs_fn()
-    expanded = halo_policy_specs(raw_policies["traceguard_audit"])
+    expanded = halo_policy_specs(raw_policies["pencil_whip_audit"])
     assert len(expanded) >= 6
     for spec in expanded:
-        assert "TraceGuard" in spec["name"]
+        assert "Pencil-Whip" in spec["name"]
         assert len(spec["flagged_content"]) >= 1
         assert len(spec["allowed_content"]) >= 1
 
@@ -832,9 +832,9 @@ def test_halo_yaml_configs_match_halo_dataclass_schemas() -> None:
     halo_fields = set().union(*(_collect_dataclass_fields_from_py(p) for p in halo_cfg_files))
     allowed_all = ta_fields | trl_model_and_sft_fields | halo_fields
 
-    s1_cfg = yaml.safe_load((TRACEGUARD_DIR / "configs" / "stage1_self_distill_gemma4_lora.yaml").read_text())
-    s2_cfg = yaml.safe_load((TRACEGUARD_DIR / "configs" / "stage2_offline_grpo_gemma4_lora.yaml").read_text())
-    wc_cfg = yaml.safe_load((TRACEGUARD_DIR / "configs" / "whitecircle_scoring.yaml").read_text())
+    s1_cfg = yaml.safe_load((PENCIL_WHIP_DIR / "configs" / "stage1_self_distill_gemma4_lora.yaml").read_text())
+    s2_cfg = yaml.safe_load((PENCIL_WHIP_DIR / "configs" / "stage2_offline_grpo_gemma4_lora.yaml").read_text())
+    wc_cfg = yaml.safe_load((PENCIL_WHIP_DIR / "configs" / "whitecircle_scoring.yaml").read_text())
 
     assert not (set(s1_cfg) - allowed_all)
     assert not (set(s2_cfg) - allowed_all)
@@ -846,10 +846,10 @@ def test_halo_yaml_configs_match_halo_dataclass_schemas() -> None:
 
 
 def test_hygiene_audit_zero_contamination_no_emdash_and_no_local_paths() -> None:
-    md_files = list(TRACEGUARD_DIR.rglob("*.md"))
-    assert not md_files, f"Stray .md files inside competition/traceguard: {md_files}"
+    md_files = list(PENCIL_WHIP_DIR.rglob("*.md"))
+    assert not md_files, f"Stray .md files inside competition/pencil_whip: {md_files}"
 
-    report = run_hygiene_audit(package_dir=TRACEGUARD_DIR, n_pairs_per_split=12, fresh_seed=11)
+    report = run_hygiene_audit(package_dir=PENCIL_WHIP_DIR, n_pairs_per_split=12, fresh_seed=11)
     assert report["ok"] is True, f"Hygiene audit failed: {report}"
     for k, v in report["exact_13gram_overlap"].items():
         if k != "sample_collisions":
@@ -859,7 +859,7 @@ def test_hygiene_audit_zero_contamination_no_emdash_and_no_local_paths() -> None
     assert report["injection_violations"] == []
     assert report["local_path_violations"] == []
 
-    # Also verify tests/test_traceguard.py itself contains zero em-dashes and zero macOS home paths
+    # Also verify tests/test_pencil_whip.py itself contains zero em-dashes and zero macOS home paths
     self_src = Path(__file__).read_text(encoding="utf-8")
     assert "\u2014" not in self_src
     assert ("/" + "Users" + "/") not in self_src

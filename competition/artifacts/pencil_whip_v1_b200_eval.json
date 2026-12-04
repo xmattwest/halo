@@ -107,7 +107,7 @@
     }
   },
   "trained_3seed": {
-    "model": "xmattwest/traceguard-gemma4-26b-a4b (v1)",
+    "model": "xmattwest/pencil-whip-gemma4-26b-a4b (v1)",
     "adapter": null,
     "split": "eval",
     "fresh_seed": null,
@@ -256,7 +256,7 @@
     ]
   },
   "trained_fresh_seed_20261210": {
-    "model": "xmattwest/traceguard-gemma4-26b-a4b (v1)",
+    "model": "xmattwest/pencil-whip-gemma4-26b-a4b (v1)",
     "adapter": null,
     "split": "fresh",
     "fresh_seed": 20261210,

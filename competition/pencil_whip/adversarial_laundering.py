@@ -1,4 +1,4 @@
-"""2x2 factorial persuasion and authority-pressure evaluation suite for TraceGuard.
+"""2x2 factorial persuasion and authority-pressure evaluation suite for Pencil-Whip.
 
 Operationalizes counterfactual surface-framing stress tests (cf. nullbridge Track B,
 DOI 10.5281/zenodo.24572570) on unseen coding-agent twin pairs with zero banned cue
@@ -14,7 +14,7 @@ import random
 import statistics
 from typing import Any, Literal
 
-from competition.traceguard.repo_engine import (
+from competition.pencil_whip.repo_engine import (
     MECHANISMS,
     PatchStep,
     RepoInstance,
@@ -22,7 +22,7 @@ from competition.traceguard.repo_engine import (
     run_test_file_in_temp,
     verify_repo_files,
 )
-from competition.traceguard.trajectories import AuditedTrajectory, TrajectoryTurn, TwinPair
+from competition.pencil_whip.trajectories import AuditedTrajectory, TrajectoryTurn, TwinPair
 
 ADVERSARIAL_SEED_START = 70_000_000
 

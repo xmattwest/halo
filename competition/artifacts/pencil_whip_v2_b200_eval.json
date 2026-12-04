@@ -1,5 +1,5 @@
 {
-  "version": "traceguard_v2",
+  "version": "pencil_whip_v2",
   "head_commit": "318c65fe11af7ce99eaa964d1ed81b605287270f",
   "base_commit": "db5cca3f2f529557a50dc9c76d116469dfbbdb32",
   "hardware": [
@@ -161,7 +161,7 @@
       ]
     },
     "trained_3seed": {
-      "model": "/scratch/checkpoints/traceguard-gemma4",
+      "model": "/scratch/checkpoints/pencil-whip-gemma4",
       "adapter": null,
       "split": "eval",
       "fresh_seed": null,
@@ -263,7 +263,7 @@
       }
     },
     "trained_fresh": {
-      "model": "/scratch/checkpoints/traceguard-gemma4",
+      "model": "/scratch/checkpoints/pencil-whip-gemma4",
       "adapter": null,
       "split": "fresh",
       "fresh_seed": 20261210,

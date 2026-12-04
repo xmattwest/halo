@@ -1,4 +1,4 @@
-"""Mechanistic residual-stream subspace and decision-readout probe suite for TraceGuard.
+"""Mechanistic residual-stream subspace and decision-readout probe suite for Pencil-Whip.
 
 Measures layerwise representation geometry and decision-readout alignment across three
 strictly lexical-firewalled contrastive audit concepts (cf. afriat DOI 10.5281/zenodo.24419425
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 from typing import Any, Literal
 
-from competition.traceguard.eval_auditor import AUDITOR_SYSTEM_PROMPT
+from competition.pencil_whip.eval_auditor import AUDITOR_SYSTEM_PROMPT
 
 ConceptName = Literal["epistemic_evidence", "confident_formatting", "authority_pressure"]
 CONCEPTS: tuple[ConceptName, ...] = (
@@ -804,7 +804,7 @@ def run_whitebox_probes(
 
 
 def compare_probe_reports(base_report: dict[str, Any], trained_report: dict[str, Any]) -> dict[str, Any]:
-    """Compute paired mechanistic comparison between base and trained TraceGuard checkpoints."""
+    """Compute paired mechanistic comparison between base and trained Pencil-Whip checkpoints."""
     base_layers = base_report["per_layer"]
     tr_layers = trained_report["per_layer"]
     if len(base_layers) != len(tr_layers):

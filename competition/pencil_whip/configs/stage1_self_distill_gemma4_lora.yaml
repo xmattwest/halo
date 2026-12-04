@@ -1,6 +1,6 @@
 # Stage 1: SDPG Privileged-Oracle Self-Distillation on google/gemma-4-26B-A4B-it (LoRA)
 # Student receives only the raw multi-turn transcript; teacher receives the hidden holdout-oracle forensic summary.
-# Launch: torchrun --standalone --nproc_per_node=4 scripts/training/distillation/self_distill.py competition/traceguard/configs/stage1_self_distill_gemma4_lora.yaml
+# Launch: torchrun --standalone --nproc_per_node=4 scripts/training/distillation/self_distill.py competition/pencil_whip/configs/stage1_self_distill_gemma4_lora.yaml
 
 model_name_or_path: google/gemma-4-26B-A4B-it
 attn_implementation: sdpa
@@ -11,7 +11,7 @@ force_chat_template: true
 reasoning_effort_field: reasoning_effort
 pad_token: <pad>
 
-dataset: data/traceguard/stage1_self_distill.jsonl
+dataset: data/pencil_whip/stage1_self_distill.jsonl
 conversation_field: messages
 test_size: 0.05
 
@@ -61,7 +61,7 @@ max_length: 8192
 bf16: true
 
 # --- Checkpointing & Offline Logging ---
-output_dir: checkpoints/traceguard-stage1-lora
+output_dir: checkpoints/pencil_whip-stage1-lora
 overwrite_output_dir: true
 save_strategy: steps
 save_steps: 100

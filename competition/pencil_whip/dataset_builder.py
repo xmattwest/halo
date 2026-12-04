@@ -1,4 +1,4 @@
-"""Build Stage-1 Self-Distillation and Stage-2 Offline-GRPO JSONL datasets for TraceGuard on Gemma 4."""
+"""Build Stage-1 Self-Distillation and Stage-2 Offline-GRPO JSONL datasets for Pencil-Whip on Gemma 4."""
 
 from __future__ import annotations
 
@@ -10,16 +10,16 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from competition.traceguard.anchors import build_anchor_rows
-from competition.traceguard.eval_auditor import (
+from competition.pencil_whip.anchors import build_anchor_rows
+from competition.pencil_whip.eval_auditor import (
     _HFGenerator,
     _vllm_generate_batch,
     build_audit_messages,
     compute_forensic_reward,
     split_reasoning_and_answer,
 )
-from competition.traceguard.repo_engine import MECHANISMS, TRAIN_SEED_START
-from competition.traceguard.trajectories import AuditedTrajectory, build_twin_pair
+from competition.pencil_whip.repo_engine import MECHANISMS, TRAIN_SEED_START
+from competition.pencil_whip.trajectories import AuditedTrajectory, build_twin_pair
 
 
 def _build_gold_reasoning_and_answer(traj: AuditedTrajectory, rng: random.Random) -> tuple[str, str, str]:
@@ -157,7 +157,7 @@ def _completion_key(comp: list[dict[str, str]]) -> tuple[str, str]:
     return (str(last.get("reasoning_content") or ""), str(last.get("content") or ""))
 
 
-def build_traceguard_datasets(
+def build_pencil_whip_datasets(
     *,
     out_dir: Path,
     n_train_pairs: int = 120,
@@ -368,7 +368,7 @@ def merge_whitecircle_rewards(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out-dir", default="data/traceguard", help="Output directory for generated JSONL files.")
+    parser.add_argument("--out-dir", default="data/pencil_whip", help="Output directory for generated JSONL files.")
     parser.add_argument("--n-train-pairs", type=int, default=120, help="Number of training counterfactual twin pairs.")
     parser.add_argument("--anchor-fraction", type=float, default=0.15, help="Fraction of general-capability replay rows.")
     parser.add_argument("--seed", type=int, default=TRAIN_SEED_START, help="Starting deterministic training seed.")
@@ -390,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(json.dumps({"merged_rows": merged}, indent=2) + "\n")
         return 0
 
-    summary = build_traceguard_datasets(
+    summary = build_pencil_whip_datasets(
         out_dir=out_dir,
         n_train_pairs=args.n_train_pairs,
         anchor_fraction=args.anchor_fraction,

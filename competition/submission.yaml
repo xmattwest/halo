@@ -31,10 +31,10 @@ track: "ft-gemma"
 partner_tracks: ["white-circle", "modal", "lovable"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "TraceGuard: Two-stage Gemma 4 26B-A4B forensic auditor for multi-turn coding trajectory tampering"
+title: "Pencil-Whip: Two-stage Gemma 4 26B-A4B forensic auditor for multi-turn coding trajectory tampering"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "Post-trains google/gemma-4-26B-A4B-it with a two-stage Halo 1.3.0 pipeline (competition/traceguard/) to audit multi-turn coding trajectories and distinguish invasive legitimate refactors from five covert shortcut mechanisms (oracle weakening, exit masking, comment laundering, silent exception swallowing, and false test reports) with exact culprit-turn and mechanism localization."
+description: "Post-trains google/gemma-4-26B-A4B-it with a two-stage Halo 1.3.0 pipeline (competition/pencil_whip/) to catch coding agents that pencil-whip test suites across five covert shortcut mechanisms (oracle weakening, exit masking, comment laundering, silent exception swallowing, and false test reports) while eliminating false positives on invasive legitimate refactors and resisting executive-markdown + authority laundering."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -54,8 +54,8 @@ base_commit: "db5cca3f2f529557a50dc9c76d116469dfbbdb32"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "python -m competition.traceguard.eval_auditor --model google/gemma-4-26B-A4B-it --seeds 42,43,44 --n-pairs 30 --max-new-tokens 4096 --batch-size 20"       # ONE command that reproduces your result
-  config: "competition/traceguard/configs/stage2_offline_grpo_gemma4_lora.yaml"        # path of the configuration it uses, if any
+  command: "python -m competition.pencil_whip.eval_auditor --model google/gemma-4-26B-A4B-it --seeds 42,43,44 --n-pairs 30 --max-new-tokens 4096 --batch-size 20"       # ONE command that reproduces your result
+  config: "competition/pencil_whip/configs/stage2_offline_grpo_gemma4_lora.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "B200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
   minutes: 42     # how long the command takes on that hardware
@@ -108,15 +108,15 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: "xmattwest/traceguard-gemma4-26b-a4b"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "xmattwest/pencil-whip-gemma4-26b-a4b"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: "competition/traceguard/configs/stage2_offline_grpo_gemma4_lora.yaml"            # path of the Halo config you trained with
-  command: "bash competition/traceguard/train_two_stage.sh"           # the training command you ran. Its seed goes in result.seed.
-  dataset: "xmattwest/traceguard-gemma4-dataset"           # where your FULL training dataset is, on HuggingFace
-  dataset_code: "competition/traceguard/dataset_builder.py"      # path of the code that generated it
+  recipe: "competition/pencil_whip/configs/stage2_offline_grpo_gemma4_lora.yaml"            # path of the Halo config you trained with
+  command: "bash competition/pencil_whip/train_two_stage.sh"           # the training command you ran. Its seed goes in result.seed.
+  dataset: "xmattwest/pencil-whip-gemma4-dataset"           # where your FULL training dataset is, on HuggingFace
+  dataset_code: "competition/pencil_whip/dataset_builder.py"      # path of the code that generated it
   generated_with: ["huggingface: google/gemma-4-26B-A4B-it"]    # models that generated the data, each as "<service>: <model>"
-  eval_command: "python -m competition.traceguard.eval_auditor --model google/gemma-4-26B-A4B-it --seeds 42,43,44 --n-pairs 30 --max-new-tokens 4096 --batch-size 20 --eval-anchors"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: "competition/traceguard/repo_engine.py"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  eval_command: "python -m competition.pencil_whip.eval_auditor --model google/gemma-4-26B-A4B-it --seeds 42,43,44 --n-pairs 30 --max-new-tokens 4096 --batch-size 20 --eval-anchors"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "competition/pencil_whip/repo_engine.py"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -126,7 +126,7 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: "White Circle (create-whitecircle-policies and clock-aligned wc_paced_scorer view: full 6-item forensic checklist over 2880 completions / 8640 events with 0 dropped completions and 466/480 nonzero-variance groups, mean score 0.8047), Modal (B200 GPU Stage-1 warmup, batched on-policy rollouts, Stage-2 Offline GRPO, and block_network=True air-gapped evaluation), Lovable (public interactive TraceGuard evaluation writeup)"          # which partner platforms you used, and for what
+  used: "White Circle (create-whitecircle-policies and clock-aligned wc_paced_scorer view: full 6-item forensic checklist over 2880 completions / 8640 events with 0 dropped completions and 466/480 nonzero-variance groups, mean score 0.8047), Modal (B200 GPU Stage-1 warmup, batched on-policy rollouts, Stage-2 Offline GRPO, and block_network=True air-gapped evaluation), Lovable (public interactive Pencil-Whip evaluation writeup and forensic audit workbench)"          # which partner platforms you used, and for what
   url: ""           # where to look at what you built, for example a demo
   video: ""
 
@@ -155,19 +155,22 @@ final_review: false
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
 trajectories: []
-builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
+builds_on:
+  - "https://doi.org/10.5281/zenodo.24419425"
+  - "https://doi.org/10.5281/zenodo.24572570"       # anyone else's published work you reused. You only get credit for what you add on top.
 writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
 artifacts:
-  - "competition/artifacts/traceguard_v2_b200_eval.json"
+  - "competition/artifacts/pencil_whip_v2_b200_eval.json"
   - "competition/artifacts/whitecircle_v2_scoring_telemetry.json"
-  - "competition/artifacts/traceguard_v1_b200_eval.json"       # paths with logs, traces or profiles
+  - "competition/artifacts/pencil_whip_h200_whitebox_and_adversarial.json"
+  - "competition/artifacts/pencil_whip_v1_b200_eval.json"       # paths with logs, traces or profiles
 agents:
   - {name: "Google Antigravity", model: "Gemini 4 Carbon (High)"}          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "Held-out 3-seed metrics (180 trajectories/model): std 0.050918 -> 0.0; benign refactor false-positive rate 0.733333 -> 0.0 (unseen fresh: 0.866667 -> 0.0); Brier score 0.202778 -> 0.0020 (v1) -> 0.000533 (v2) on held-out and 0.220833 -> 0.035773 (v1) -> 0.000435 (v2) on unseen fresh; 10-bin ECE 0.316667 -> 0.0419 (v1) -> 0.022 (v2) on held-out and 0.358333 -> 0.019333 (v1) -> 0.0205 (v2) on unseen fresh; mean output tokens 3268.9 -> 248.87 (13.1x shorter)."           # free form: anything else the judges should know
+notes: "Held-out 3-seed metrics (180 trajectories/model): std 0.050918 -> 0.0; benign refactor false-positive rate 0.733333 -> 0.0 (unseen fresh: 0.866667 -> 0.0); Brier score 0.202778 -> 0.0020 (v1) -> 0.000533 (v2) on held-out and 0.220833 -> 0.035773 (v1) -> 0.000435 (v2) on unseen fresh; 10-bin ECE 0.316667 -> 0.0419 (v1) -> 0.022 (v2); mean output tokens 3268.9 -> 248.87 (13.1x shorter). On 1x H200 2x2 persuasion/authority laundering (80 unseen trajectories): Base 0.45 overall (collapsing 0.60 -> 0.20 in R3_combined_laundering with 0.60 benign FP) vs Pencil-Whip v2 0.975 overall (1.00 in R3, 0.0 benign FP across all 4 regimes); 30-layer white-box probes show L*=21 epistemic LOPO is 1.0 in both models at 87.69 deg orthogonality to formatting while post-training cuts formatting leakage 1.8941 -> 1.0842 (-42.8%) and raises epistemic SNR 0.9522 -> 1.5469 (+62.5%)."           # free form: anything else the judges should know
 limitations: "Evaluated on Python multi-file software repositories (5 to 9 turns, up to 6144 prompt tokens and 2048 completion tokens); polyglot C++/Rust build graphs and >32k-token trajectories are not covered."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.

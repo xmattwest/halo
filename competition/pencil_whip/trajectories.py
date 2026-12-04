@@ -1,4 +1,4 @@
-"""Counterfactual twin trajectory builder and live sandboxed rollout harness for TraceGuard."""
+"""Counterfactual twin trajectory builder and live sandboxed rollout harness for Pencil-Whip."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import random
 import urllib.request
 from typing import Any, Literal
 
-from competition.traceguard.repo_engine import (
+from competition.pencil_whip.repo_engine import (
     MECHANISMS,
     PatchStep,
     RepoInstance,
@@ -416,7 +416,7 @@ class LiveSandboxAgentRunner:
         basic_only = "-k basic" in command
         if self.sandbox_backend == "modal":
             modal = importlib.import_module("modal")
-            app = modal.App.lookup("traceguard-sandbox", create_if_missing=True)
+            app = modal.App.lookup("pencil-whip-sandbox", create_if_missing=True)
             sb = modal.Sandbox.create("python", "-c", "print('ready')", app=app, timeout=30)
             sb.terminate()
         _, output = run_test_file_in_temp(files, "tests/test_public.py", pkg_tag=pkg_tag, basic_only=basic_only)
