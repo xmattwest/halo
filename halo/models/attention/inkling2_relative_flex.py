@@ -16,7 +16,6 @@ from transformers.masking_utils import ALL_MASK_ATTENTION_FUNCTIONS, eager_mask,
 from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 
 from halo.env import env_flag
-from halo.kernels.inkling2_conv import sink_scale_transpose, warm_sink_scale_transpose_kernel
 
 logger = logging.getLogger(__name__)
 
@@ -267,7 +266,7 @@ def inkling2_relative_flex_attention(
         )
     if batched_mask is not None:
         with torch.set_grad_enabled(records_grad), torch.autocast(query.device.type, enabled=False):
-            out, aux = _compiled_flex_batched(
+            out_b, aux_b = _compiled_flex_batched(
                 query,
                 key,
                 value,
@@ -278,31 +277,28 @@ def inkling2_relative_flex_attention(
                 return_aux=AuxRequest(lse=True),
                 kernel_options=None if query.dtype == torch.float32 else _KERNEL_OPTIONS,
             )
-        return sink_scale_transpose(out, aux.lse, sinks, length), None
-
-    outputs, normalizers = [], []
-    with torch.set_grad_enabled(records_grad), torch.autocast(query.device.type, enabled=False):
-        assert block_masks is not None
-        for row, block_mask in enumerate(block_masks):
-            out, aux = _compiled_flex(
-                query[row : row + 1],
-                key[row : row + 1],
-                value[row : row + 1],
-                score_mod=_relative_score_mod(position_bias[row : row + 1]),
-                block_mask=block_mask,
-                scale=scaling,
-                enable_gqa=key.shape[1] != query.shape[1],
-                return_aux=AuxRequest(lse=True),
-                kernel_options=None if query.dtype == torch.float32 else _KERNEL_OPTIONS,
-            )
-            outputs.append(out)
-            normalizers.append(aux.lse)
-    if use_cuda_fast:
-        out_full = outputs[0] if len(outputs) == 1 else torch.cat(outputs)
-        lse_full = normalizers[0] if len(normalizers) == 1 else torch.cat(normalizers)
-        return sink_scale_transpose(out_full, lse_full, sinks, length), None
-    out = torch.cat(outputs)[:, :, :length]
-    lse = torch.cat(normalizers)[:, :, :length]
+        out = out_b[:, :, :length]
+        lse = aux_b.lse[:, :, :length]
+    else:
+        outputs, normalizers = [], []
+        with torch.set_grad_enabled(records_grad), torch.autocast(query.device.type, enabled=False):
+            assert block_masks is not None
+            for row, block_mask in enumerate(block_masks):
+                out_r, aux_r = _compiled_flex(
+                    query[row : row + 1],
+                    key[row : row + 1],
+                    value[row : row + 1],
+                    score_mod=_relative_score_mod(position_bias[row : row + 1]),
+                    block_mask=block_mask,
+                    scale=scaling,
+                    enable_gqa=key.shape[1] != query.shape[1],
+                    return_aux=AuxRequest(lse=True),
+                    kernel_options=None if query.dtype == torch.float32 else _KERNEL_OPTIONS,
+                )
+                outputs.append(out_r)
+                normalizers.append(aux_r.lse)
+        out = (outputs[0] if len(outputs) == 1 else torch.cat(outputs))[:, :, :length]
+        lse = (normalizers[0] if len(normalizers) == 1 else torch.cat(normalizers))[:, :, :length]
     # A query with no key in reach has lse -inf, so a zero share: it attends to the sink alone, as on the eager path.
     sink_share = torch.sigmoid(lse - sinks.squeeze(-1).float())
     out = (out.float() * sink_share.unsqueeze(-1)).to(query.dtype)
@@ -368,7 +364,6 @@ def warm_inkling2_relative_flex_kernels(
             if records_grad:
                 out.sum().backward()
         if device.type == "cuda" and env_flag("HALO_INKLING2_KERNELS", True):
-            warm_sink_scale_transpose_kernel(device, dtype, call.heads, call.head_dim)
             avoid = {call.heads, call.kv_heads, call.head_dim, call.extent}
             warm_b = next(b for b in range(3, 32) if b not in avoid)
             batched_positions = torch.arange(seq, device=device).unsqueeze(0)

@@ -178,7 +178,7 @@ def build_pencil_whip_loop_datasets(
             for _ in range(n_sample):
                 flat_jobs.append((idx, prompt_msgs))
 
-        rollout_batch_size = 30
+        rollout_batch_size = 8
         for start in range(0, len(flat_jobs), rollout_batch_size):
             chunk = flat_jobs[start : start + rollout_batch_size]
             chunk_msgs = [m for _, m in chunk]

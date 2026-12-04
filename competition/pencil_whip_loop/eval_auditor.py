@@ -522,9 +522,15 @@ class _HFGenerator:
 
         cfg = auto_cfg_cls.from_pretrained(resolved_base)
         attn_impl: str | None = None
+        if torch.cuda.is_available() and "inkling2" in str(getattr(cfg, "model_type", "")):
+            try:
+                ink_flex = importlib.import_module("halo.models.attention.inkling2_relative_flex")
+                attn_impl = ink_flex.register_inkling2_relative_flex()
+            except Exception:
+                attn_impl = None
         try:
             prep_mod = importlib.import_module("halo.model_loading.model_preparation")
-            attn_impl = prep_mod.apply_family_patches(cfg, None)
+            attn_impl = prep_mod.apply_family_patches(cfg, attn_impl) or attn_impl
         except Exception:
             pass
         if attn_impl is None and not torch.cuda.is_available():
