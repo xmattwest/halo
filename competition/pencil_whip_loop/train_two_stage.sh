@@ -13,7 +13,7 @@ cd "$REPO_ROOT"
 
 PYTHON_BIN="${PYTHON_BIN:-python}"
 DATA_DIR="${DATA_DIR:-data/pencil_whip_loop}"
-N_TRAIN_PAIRS="${N_TRAIN_PAIRS:-150}"
+N_TRAIN_PAIRS="${N_TRAIN_PAIRS:-120}"
 ANCHOR_FRACTION="${ANCHOR_FRACTION:-0.15}"
 BASE_MODEL="${BASE_MODEL:-thinkingmachines/Inkling-2-Mini}"
 HUB_BASE_MODEL="${HUB_BASE_MODEL:-thinkingmachines/Inkling-2-Mini}"

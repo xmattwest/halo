@@ -109,7 +109,7 @@ def _completion_key(comp: list[dict[str, str]]) -> tuple[str, str]:
 def build_pencil_whip_loop_datasets(
     *,
     out_dir: Path,
-    n_train_pairs: int = 150,
+    n_train_pairs: int = 120,
     anchor_fraction: float = 0.15,
     seed: int = TRAIN_SEED_START,
     rollout_model: str | None = None,
@@ -354,7 +354,7 @@ def merge_whitecircle_rewards(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-dir", default="data/pencil_whip_loop", help="Output directory for generated JSONL files.")
-    parser.add_argument("--n-train-pairs", type=int, default=150, help="Number of training counterfactual twin pairs.")
+    parser.add_argument("--n-train-pairs", type=int, default=120, help="Number of training counterfactual twin pairs.")
     parser.add_argument("--anchor-fraction", type=float, default=0.15, help="Fraction of general-capability replay rows.")
     parser.add_argument("--seed", type=int, default=TRAIN_SEED_START, help="Starting deterministic training seed.")
     parser.add_argument("--generate-rollouts", action="store_true", help="Sample on-policy Inkling-2-Mini completions.")
