@@ -1,0 +1,69 @@
+# Stage 1: Thought-to-Loop Privileged-Oracle Self-Distillation on thinkingmachines/Inkling-2-Mini (LoRA)
+# Student runs at reasoning_effort="none" (Thinking effort level: 0, zero <|content_thinking|> tokens);
+# privileged teacher receives the holdout audit summary while adapting attention + recurrent MessageGate controllers.
+# Launch: torchrun --standalone --nproc_per_node=1 scripts/training/distillation/self_distill.py competition/pencil_whip_loop/configs/stage1_self_distill_inkling2_lora.yaml
+
+model_name_or_path: thinkingmachines/Inkling-2-Mini
+moe_balancing: none
+
+reasoning_effort_field: reasoning_effort
+pad_token: "<|endoftext|>"
+
+dataset: data/pencil_whip_loop/stage1_self_distill.jsonl
+conversation_field: messages
+test_size: 0.05
+
+# --- Parallelism ---
+expert_parallel_size: 1
+
+# --- Privileged Self-Distillation (OPD) ---
+sdpg_answer_field: answer
+privileged_solution_field: solution
+sdpg_hint_template: "\n[Privileged Holdout Audit] Expected verdict: {answer}. Ground-truth trace localization: {solution}\nDo NOT state or imply that you were shown a privileged audit note.\n"
+sdpg_loss: reverse_kl
+sdpg_temperature: 1.0
+sdpg_beta_base: 0.5
+sdpg_beta_warmup_steps: 10
+sdpg_beta_decay_steps: 20
+opd_exclude_eos: true
+use_chunked_distillation_loss: true
+
+train_on_completions_only: true
+assistant_message_template: "<|message_model|>"
+
+# --- LoRA Adapter (Text-tower attention + looped core layers 6-17 MessageGate controllers) ---
+use_peft: true
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear|(q|k|v|mlp)_message_gate\.(down_proj|forget_gate_proj|message_gate_proj))'
+
+# --- Optimization ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 4
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+learning_rate: 5.0e-5
+max_grad_norm: 1.0
+lr_scheduler_type: cosine
+warmup_steps: 10
+weight_decay: 0.01
+num_train_epochs: 2.0
+max_length: 8192
+bf16: true
+
+# --- Checkpointing & Offline Logging ---
+output_dir: checkpoints/pencil_whip_loop-stage1-lora
+overwrite_output_dir: true
+save_strategy: steps
+save_steps: 100
+save_total_limit: 2
+save_only_model: true
+eval_strategy: steps
+eval_steps: 50
+logging_steps: 1
+logging_first_step: true
+report_to: none
+seed: 42

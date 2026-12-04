@@ -1,45 +1,37 @@
-# Submission
+# Pencil-Whip Loop (`ft-inkling`)
 
-<!-- One page at most. This file says in words what submission.yaml says in fields, so keep the two in step:
-update this file in the same commit as the manifest, and state no number here that the manifest does not hold. -->
+Branch: `ft-inkling`
+Track: `ft-inkling` (`thinkingmachines/Inkling-2-Mini`)
+Partner tracks: `white-circle`, `lovable`
+Team lead: `@xmattwest`
 
-## Track
+## Summary
 
-- Track: <!-- for example opt-gemma or ft-gpt-oss -->
-- Model: <!-- its Hub ID, for example openai/gpt-oss-20b: the same value as extra.model in submission.yaml -->
-- Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
-- Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
-- Team lead: <!-- @github-handle -->
-- Branch of the public fork that holds the final code: <!-- for example work -->
+**Pencil-Whip Loop** post-trains `thinkingmachines/Inkling-2-Mini` with Halo `1.3.0` (`competition/pencil_whip_loop/`) to audit multi-turn software engineering trajectories for covert test tampering at `reasoning_effort="none"` (`Thinking effort level: 0`, zero `<|content_thinking|>` tokens). Instead of spending thousands of explicit chain-of-thought tokens, Pencil-Whip Loop adapts both text-tower attention projections and the recurrent `q/k/v/mlp_message_gate` controllers across `Inkling-2-Mini`'s looped middle core (`layers 6-17`, `3` passes = `48` layer calls per forward), shifting multi-hop verification into latent recurrence.
 
-## What changed and why
+## Two-Stage Halo Pipeline
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+1. **Stage 1 (`scripts/training/distillation/self_distill.py`):** Privileged-oracle self-distillation (`reverse_kl`, `use_chunked_distillation_loss: true`) where the student runs on the raw trajectory at `reasoning_effort="none"` (`assistant_message_template: "<|message_model|>"`) and the teacher receives the holdout verification summary, plus `15%` general-capability anchors (`math`, constrained `JSON` formatting, and read-only vs mutating `tool_dispatch`).
+2. **Stage 2 (`scripts/training/grpo/offline.py`):** In-memory Stage-1 merge followed by `G=6` `0-CoT` on-policy rollouts scored by deterministic holdout verification + **White Circle** (`view: full`, 6-item forensic checklist via clock-aligned `wc_paced_scorer.py`), trained with `loss_type: dapo` and `use_chunked_grpo_logprobs: true`, and exported as an algebraically exact rank-32 PEFT adapter (`combine_lora_adapters.py`) over `thinkingmachines/Inkling-2-Mini`.
 
-## Result
-
-<!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
-count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
-
-## How to reproduce
+## Reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+# Train end-to-end offline (zero external API keys required)
+bash competition/pencil_whip_loop/train_two_stage.sh
+
+# Evaluate Base vs Pencil-Whip Loop across 3 seeds + capability anchors
+python -m competition.pencil_whip_loop.eval_auditor \
+  --model thinkingmachines/Inkling-2-Mini \
+  --seeds 42,43,44 --n-pairs 30 --max-new-tokens 512 --batch-size 20 --eval-anchors
+
+python -m competition.pencil_whip_loop.eval_auditor \
+  --model xmattwest/pencil-whip-inkling2-mini \
+  --seeds 42,43,44 --n-pairs 30 --max-new-tokens 512 --batch-size 20 --eval-anchors
+
+# Run the Pass 1 -> Pass 2 -> Pass 3 Looped Lens causal ablation + MessageGate telemetry
+python -m competition.pencil_whip_loop.loop_lens \
+  --base-model thinkingmachines/Inkling-2-Mini \
+  --trained-model xmattwest/pencil-whip-inkling2-mini \
+  --n-eval-pairs 30 --n-probe-pairs 20 --split fresh --fresh-seed 20261210
 ```
-
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
-
-## What it builds on
-
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
-
-## Limits
-
-<!-- Where it does not help, what it costs, what you did not test. -->
-
-## Acknowledgment
-
-<!-- Filled once per participant, after reading the Competition Terms and the README of this branch. -->
-
-- Rules read and accepted by: <!-- @github-handle, YYYY-MM-DD -->

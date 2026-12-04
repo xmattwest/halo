@@ -1,0 +1,27 @@
+# White Circle Offline Reward Scoring Recipe for Pencil-Whip Loop (Inkling-2-Mini) Dataset Construction
+# 1. Provision checklist policies once:
+#    WHITECIRCLE_API_KEY=$WHITECIRCLE_API_KEY halo run create-whitecircle-policies \
+#      --environment-id $WHITECIRCLE_ENVIRONMENT_ID --policies competition/pencil_whip_loop/policies.json
+# 2. Score unscored Stage-2 candidate groups via White Circle API (POST /api/events, view: full):
+#    WHITECIRCLE_API_KEY=$WHITECIRCLE_API_KEY python -m competition.pencil_whip_loop.wc_paced_scorer \
+#      competition/pencil_whip_loop/configs/whitecircle_scoring.yaml \
+#      --input data/pencil_whip_loop/stage2_unscored_whitecircle.jsonl \
+#      --output data/pencil_whip_loop/stage2_wc_scored.jsonl \
+#      --answer_field answer
+# 3. Fuse White Circle policy scores with deterministic sandbox RLVR rewards:
+#    python -m competition.pencil_whip_loop.dataset_builder \
+#      --out-dir data/pencil_whip_loop --merge-whitecircle data/pencil_whip_loop/stage2_wc_scored.jsonl
+
+model_name_or_path: thinkingmachines/Inkling-2-Mini
+
+rewards:
+  - source: whitecircle
+    name: pencil_whip_audit
+    environment_id: your_whitecircle_environment_id
+    region: us
+    view: full
+    weight: 1.0
+    max_concurrency: 3
+    request_timeout: 30
+    max_retries: 4
+    on_error: invalid

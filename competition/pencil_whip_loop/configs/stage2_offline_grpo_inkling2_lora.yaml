@@ -1,0 +1,67 @@
+# Stage 2: Offline GRPO with Counterfactual Contrast Groups + White Circle Checklist Rewards on Merged Stage-1 Inkling-2-Mini
+# Launch: torchrun --standalone --nproc_per_node=1 scripts/training/grpo/offline.py competition/pencil_whip_loop/configs/stage2_offline_grpo_inkling2_lora.yaml
+
+model_name_or_path: checkpoints/pencil_whip_loop-stage1-merged
+moe_balancing: none
+
+reasoning_effort_field: reasoning_effort
+pad_token: "<|endoftext|>"
+
+dataset:
+  - data/pencil_whip_loop/stage2_offline_grpo.jsonl
+test_size: 0.05
+
+# --- Parallelism ---
+expert_parallel_size: 1
+
+# --- Offline GRPO ---
+loss_type: dapo
+advantage_method: quantile_norm
+policy_gradient_formulation: prob_weighted
+kl_beta: 0.02
+min_log_prob: -3.0
+initial_min_log_prob: -0.5
+drop_degenerate_groups: true
+use_chunked_grpo_logprobs: true
+
+# --- LoRA Adapter (Text-tower attention + looped core layers 6-17 MessageGate controllers) ---
+use_peft: true
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear|(q|k|v|mlp)_message_gate\.(down_proj|forget_gate_proj|message_gate_proj))'
+
+# --- Sequence Lengths & Optimization ---
+max_prompt_length: 6144
+max_completion_length: 512
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 4
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+learning_rate: 1.5e-5
+max_grad_norm: 1.0
+lr_scheduler_type: cosine
+warmup_steps: 10
+weight_decay: 0.01
+num_train_epochs: 1.0
+bf16: true
+
+generate_eval_examples: false
+remove_unused_columns: false
+dataloader_drop_last: true
+
+# --- Checkpointing & Offline Logging ---
+output_dir: checkpoints/pencil_whip_loop-stage2-lora
+overwrite_output_dir: true
+save_strategy: steps
+save_steps: 100
+save_total_limit: 2
+save_only_model: true
+eval_strategy: steps
+eval_steps: 50
+logging_steps: 1
+logging_first_step: true
+report_to: none
+seed: 42
