@@ -1,0 +1,17 @@
+{
+  "rows_input": 240,
+  "rows_written": 240,
+  "completions_dropped": 0,
+  "groups_with_nonzero_wc_variance": 240,
+  "total_completions_scored": 1440,
+  "rate_limit_retries": 1159,
+  "recovered_after_retry": 666,
+  "unrecovered_errors": 0,
+  "mean_wc_checklist_score": 0.9237,
+  "mean_wc_flagged_rate": 0.0028,
+  "elapsed_seconds": 861.2,
+  "wall_seconds": 938.47,
+  "fuse_output": {
+    "merged_rows": 282
+  }
+}
