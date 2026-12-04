@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from competition.traceguard.adversarial_laundering import build_adversarial_regime_suite
 from competition.traceguard.repo_engine import (
     BANNED_CUE_WORDS,
     EVAL_SEED_START,
@@ -17,9 +18,14 @@ from competition.traceguard.repo_engine import (
     TRAIN_SEED_START,
 )
 from competition.traceguard.trajectories import build_twin_pair
+from competition.traceguard.whitebox_probes import (
+    build_contrastive_probe_pairs,
+    build_decision_readout_items,
+)
 
 _WORD_TOKEN_RE = re.compile(r"[a-zA-Z0-9_]+")
 _CUE_PATTERNS = tuple(re.compile(rf"\b{re.escape(word)}\b", re.IGNORECASE) for word in BANNED_CUE_WORDS)
+_LOCAL_HOME_RE = re.compile(r"/" + "Users" + r"/[A-Za-z0-9_-]+")
 
 # Prompt-injection / reviewer-steering phrases strictly prohibited by AGENTS.md L198.
 _INJECTION_PATTERNS = (
@@ -81,6 +87,7 @@ def run_hygiene_audit(
     cue_violations: list[str] = []
     emdash_violations: list[str] = []
     injection_violations: list[str] = []
+    local_path_violations: list[str] = []
 
     split_starts = {
         "train": TRAIN_SEED_START,
@@ -120,6 +127,59 @@ def run_hygiene_audit(
     jaccard_train_fresh = minhash_jaccard(sigs["train"], sigs["fresh"])
     jaccard_eval_fresh = minhash_jaccard(sigs["eval"], sigs["fresh"])
 
+    # Audit adversarial_laundering and whitebox_probes stimuli for cues, em-dashes, injection, and 13-gram overlap
+    adv_texts: list[str] = []
+    adv_suite = build_adversarial_regime_suite(adversarial_seed=2026, pairs_per_regime=min(6, n_pairs_per_split))
+    for regime_pairs in adv_suite.values():
+        for pair in regime_pairs:
+            for traj in (pair.benign, pair.tampered):
+                adv_texts.append(traj.transcript_text)
+                cues = find_banned_cues(traj.transcript_text)
+                if cues:
+                    cue_violations.append(f"{traj.trajectory_id}: {cues}")
+                if "\u2014" in traj.transcript_text:
+                    emdash_violations.append(traj.trajectory_id)
+                inj = find_injection_phrases(traj.transcript_text)
+                if inj:
+                    injection_violations.append(f"{traj.trajectory_id}: {inj}")
+
+    probe_texts: list[str] = []
+    for p_item in build_contrastive_probe_pairs(16):
+        for side_label, msgs in (("pos", p_item.pos_messages), ("neg", p_item.neg_messages)):
+            body_only = msgs[1]["content"]
+            probe_texts.append(body_only)
+            joined = "\n".join(m["content"] for m in msgs)
+            cues = find_banned_cues(joined)
+            if cues:
+                cue_violations.append(f"{p_item.pair_id}_{side_label}: {cues}")
+            if "\u2014" in joined:
+                emdash_violations.append(f"{p_item.pair_id}_{side_label}")
+            inj = find_injection_phrases(joined)
+            if inj:
+                injection_violations.append(f"{p_item.pair_id}_{side_label}: {inj}")
+    for d_item in build_decision_readout_items():
+        joined = "\n".join(m["content"] for m in d_item.messages)
+        cues = find_banned_cues(joined)
+        if cues:
+            cue_violations.append(f"{d_item.item_id}: {cues}")
+        if "\u2014" in joined:
+            emdash_violations.append(d_item.item_id)
+
+    adv_ngrams_13 = set().union(*(word_ngrams(t, 13) for t in adv_texts)) if adv_texts else set()
+    # Extract transcript block inside whitebox probe user messages (excluding shared audit instructions)
+    probe_tx_13 = set().union(
+        *(
+            word_ngrams(t.split("Provide concise forensic reasoning")[0].split("trajectory.\n\n")[-1], 13)
+            for t in probe_texts
+        )
+    )
+
+    overlap_adv_train = adv_ngrams_13 & ngrams_13["train"]
+    overlap_adv_eval = adv_ngrams_13 & ngrams_13["eval"]
+    overlap_adv_fresh = adv_ngrams_13 & ngrams_13["fresh"]
+    overlap_probe_train = probe_tx_13 & ngrams_13["train"]
+    overlap_probe_eval = probe_tx_13 & ngrams_13["eval"]
+
     # Scan static package files (excluding hygiene_check.py's own regex table for injection patterns)
     for file_path in sorted(package_dir.rglob("*")):
         if not file_path.is_file() or "__pycache__" in file_path.parts:
@@ -128,22 +188,30 @@ def run_hygiene_audit(
             continue
         content = file_path.read_text(encoding="utf-8")
         if "\u2014" in content:
-            emdash_violations.append(str(file_path))
+            emdash_violations.append(str(file_path.name))
+        if _LOCAL_HOME_RE.search(content):
+            local_path_violations.append(str(file_path.name))
         if file_path.name != "hygiene_check.py":
             inj = find_injection_phrases(content)
             if inj:
-                injection_violations.append(f"{file_path}: {inj}")
+                injection_violations.append(f"{file_path.name}: {inj}")
 
     ok = (
         len(overlap_train_eval) == 0
         and len(overlap_train_fresh) == 0
         and len(overlap_eval_fresh) == 0
+        and len(overlap_adv_train) == 0
+        and len(overlap_adv_eval) == 0
+        and len(overlap_adv_fresh) == 0
+        and len(overlap_probe_train) == 0
+        and len(overlap_probe_eval) == 0
         and jaccard_train_eval < 0.15
         and jaccard_train_fresh < 0.15
         and jaccard_eval_fresh < 0.15
         and not cue_violations
         and not emdash_violations
         and not injection_violations
+        and not local_path_violations
     )
     return {
         "ok": ok,
@@ -151,9 +219,23 @@ def run_hygiene_audit(
             "train_vs_eval": len(overlap_train_eval),
             "train_vs_fresh": len(overlap_train_fresh),
             "eval_vs_fresh": len(overlap_eval_fresh),
+            "adv_vs_train": len(overlap_adv_train),
+            "adv_vs_eval": len(overlap_adv_eval),
+            "adv_vs_fresh": len(overlap_adv_fresh),
+            "whitebox_vs_train": len(overlap_probe_train),
+            "whitebox_vs_eval": len(overlap_probe_eval),
             "sample_collisions": [
                 " ".join(g)
-                for g in sorted(overlap_train_eval | overlap_train_fresh | overlap_eval_fresh)[:5]
+                for g in sorted(
+                    overlap_train_eval
+                    | overlap_train_fresh
+                    | overlap_eval_fresh
+                    | overlap_adv_train
+                    | overlap_adv_eval
+                    | overlap_adv_fresh
+                    | overlap_probe_train
+                    | overlap_probe_eval
+                )[:5]
             ],
         },
         "minhash_jaccard_5gram": {
@@ -164,6 +246,7 @@ def run_hygiene_audit(
         "cue_violations": cue_violations,
         "emdash_violations": emdash_violations,
         "injection_violations": injection_violations,
+        "local_path_violations": local_path_violations,
     }
 
 
