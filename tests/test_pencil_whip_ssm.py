@@ -7,8 +7,10 @@ from pathlib import Path
 
 import pytest
 import torch
+import transformers.training_args
 from peft import LoraConfig, PeftModel, get_peft_model
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from safetensors.torch import load_file, save_file
+from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 from trl import SFTConfig
 
 from competition.pencil_whip_ssm.combine_lora_adapters import combine_sequential_lora_adapters
@@ -41,6 +43,7 @@ from halo.checkpoint.tools.adapter_merge import merge_peft_adapter
 from halo.configs.distillation import SelfDistillScriptArguments
 from halo.configs.grpo_offline import OfflineGRPOConfig, OfflineGRPOScriptArguments
 from halo.configs.parallelism_arguments import ParallelismArguments
+from halo.configs.parser import HaloArgumentParser
 from halo.configs.script_arguments import ModelArguments
 from halo.data.collators.self_distill import (
     SelfDistillTextCollator,
@@ -48,17 +51,29 @@ from halo.data.collators.self_distill import (
     require_aligned_responses,
 )
 from halo.data.pipeline.prompt_completion import render_prompt_completions
-from halo.entrypoints.script import parse_script_args
 from halo.models.families.nemotron_h import apply_nemotron_h_patches
-from tests.common.nemotron_h import write_tiny_lightning_checkpoint
+from tests.common.nemotron_h import BIAS_SLOT, tiny_lightning_config
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PKG_DIR = REPO_ROOT / "competition" / "pencil_whip_ssm"
 
 
 def _make_tiny_nemotron_lightning(out_dir: Path) -> Path:
-    write_tiny_lightning_checkpoint(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     tok = AutoTokenizer.from_pretrained(DEFAULT_NEMOTRON_MODEL)
+    cfg_dict = {**tiny_lightning_config(), "vocab_size": max(131072, len(tok))}
+    source_config = json.dumps(cfg_dict, indent=2)
+    (out_dir / "config.json").write_text(source_config, encoding="utf-8")
+    torch.manual_seed(0)
+    AutoModelForCausalLM.from_config(AutoConfig.from_pretrained(out_dir)).save_pretrained(out_dir)
+    (out_dir / "config.json").write_text(source_config, encoding="utf-8")
+    tensors = load_file(out_dir / "model.safetensors")
+    tensors["mtp.layers.0.norm.weight"] = torch.ones(4)
+    tensors["mtp.layers.1.mixer.experts.0.up_proj.weight"] = torch.ones(4, 4)
+    for key, value in tensors.items():
+        if value.is_floating_point():
+            tensors[key] = value.to(torch.float32 if key.endswith(BIAS_SLOT) else torch.bfloat16)
+    save_file(tensors, out_dir / "model.safetensors", metadata={"format": "pt"})
     tok.save_pretrained(out_dir)
     return out_dir
 
@@ -215,13 +230,13 @@ def test_mock_evaluation_oracle_vs_degenerate_and_2x2_horizon() -> None:
 
 
 def test_halo_yaml_configs_parse_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(transformers.training_args, "is_torch_bf16_gpu_available", lambda: True)
     s1_yaml = str(PKG_DIR / "configs" / "stage1_self_distill_nemotron_lora.yaml")
     s2_yaml = str(PKG_DIR / "configs" / "stage2_offline_grpo_nemotron_lora.yaml")
 
-    monkeypatch.setattr("sys.argv", ["self_distill.py", s1_yaml])
-    args1, sft1, mcfg1, dist1 = parse_script_args(
-        SelfDistillScriptArguments, SFTConfig, ModelArguments, ParallelismArguments
-    )
+    args1, sft1, mcfg1, dist1 = HaloArgumentParser(
+        (SelfDistillScriptArguments, SFTConfig, ModelArguments, ParallelismArguments)
+    ).parse_yaml_file(s1_yaml)
     assert mcfg1.model_name_or_path == DEFAULT_NEMOTRON_MODEL
     assert args1.assistant_message_template == "<|im_start|>assistant\n"
     assert args1.pad_token == "<unk>"
@@ -230,10 +245,9 @@ def test_halo_yaml_configs_parse_cleanly(monkeypatch: pytest.MonkeyPatch) -> Non
     assert dist1.fp32_non_ep_params is False
     assert sft1.report_to == []
 
-    monkeypatch.setattr("sys.argv", ["offline.py", s2_yaml])
-    args2, grpo2, mcfg2, dist2 = parse_script_args(
-        OfflineGRPOScriptArguments, OfflineGRPOConfig, ModelArguments, ParallelismArguments
-    )
+    args2, grpo2, mcfg2, dist2 = HaloArgumentParser(
+        (OfflineGRPOScriptArguments, OfflineGRPOConfig, ModelArguments, ParallelismArguments)
+    ).parse_yaml_file(s2_yaml)
     assert grpo2.loss_type == "dapo"
     assert grpo2.kl_beta == pytest.approx(0.04)
     assert grpo2.use_chunked_grpo_logprobs is True

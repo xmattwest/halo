@@ -30,6 +30,7 @@ from competition.pencil_whip_ssm.eval_auditor import (
     AdapterFamilyMode,
     _HFGenerator,
     build_audit_messages,
+    canonical_nemotron_block_type,
     evaluate_pairs_with_generator,
     find_nemotron_backbone,
     override_lora_block_family,
@@ -105,9 +106,10 @@ def run_block_typed_horizon_probes(
     torch = importlib.import_module("torch")
     backbone = find_nemotron_backbone(hf_gen.model)
     num_layers = len(backbone.layers)
-    block_types = list(getattr(backbone.config, "layers_block_type", ()))
-    if len(block_types) != num_layers:
-        block_types = [str(getattr(backbone.layers[i], "block_type", "unknown")) for i in range(num_layers)]
+    raw_block_types = list(getattr(backbone.config, "layers_block_type", ()))
+    if len(raw_block_types) != num_layers:
+        raw_block_types = [str(getattr(backbone.layers[i], "block_type", "unknown")) for i in range(num_layers)]
+    block_types = [canonical_nemotron_block_type(str(bt)) for bt in raw_block_types]
 
     device = next(hf_gen.model.parameters()).device
     horizons: tuple[HorizonName, ...] = ("H_short", "H_long")

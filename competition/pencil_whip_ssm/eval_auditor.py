@@ -543,6 +543,18 @@ def find_nemotron_backbone(model: Any) -> Any:
     raise ValueError(f"Could not locate NemotronH backbone with .layers on {type(model).__name__}")
 
 
+def canonical_nemotron_block_type(raw_type: str) -> str:
+    """Normalize NemotronHConfig in-memory (`linear_attention`, `full_attention`) and JSON (`mamba`, `attention`) names."""
+    norm = str(raw_type or "").strip().lower()
+    if norm in ("mamba", "linear_attention"):
+        return "mamba"
+    if norm in ("attention", "full_attention"):
+        return "attention"
+    if norm == "moe":
+        return "moe"
+    return norm
+
+
 @contextlib.contextmanager
 def override_lora_block_family(model: Any, mode: AdapterFamilyMode = "full") -> Iterator[None]:
     """Causally gate PEFT LoRA scaling on Mamba-2 (23 layers) vs Sparse-Attention (6 layers) blocks."""
@@ -554,7 +566,8 @@ def override_lora_block_family(model: Any, mode: AdapterFamilyMode = "full") -> 
     saved: list[tuple[dict[str, float], dict[str, float]]] = []
     try:
         for l_idx, layer in enumerate(backbone.layers):
-            b_type = block_types[l_idx] if l_idx < len(block_types) else getattr(layer, "block_type", "")
+            raw_bt = block_types[l_idx] if l_idx < len(block_types) else getattr(layer, "block_type", "")
+            b_type = canonical_nemotron_block_type(str(raw_bt))
             keep = (mode == "mamba_only" and b_type == "mamba") or (
                 mode == "attention_only" and b_type == "attention"
             )
