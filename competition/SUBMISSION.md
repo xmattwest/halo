@@ -16,6 +16,8 @@
 
 First, `muse_supervised_linear_softcap_ce` gathers supervised positions where `shift_labels != -100` in `2,048`-row chunks, fusing `0.196116135 * x` and `20 * tanh(x / 20)` in `bf16` with `fp32` cross-entropy without `[B, S, 202048]` logit planes. Second, `muse_rms_norm` fuses `fp32` `1 + w` sandwich norms at `eps=1e-5` and `eps=1e-8` plus unweighted norms across all `52` layers. Third, `muse_qk_norm_scale_rope`, `GluCombine.silu`, and `muse_sigmoid_mul` fuse contiguous `[B, S, H, D]` Q/K RMSNorm, `3.87` query scale, `39`-layer RoPE while leaving `13` NoPE layers unrotated, `19,968`-wide SwiGLU, and `4,096`-wide attention output gating across all `728` LoRA tensors and `383,385,600` trainable parameters.
 
+Platforms used: Modal ran `1x NVIDIA H200` `141 GB` containers with a persistent Volume for parity tests, `7`-way bisection, `32k` fit checks, and the `12`-point `compare.py` sweep. Lovable hosts the interactive technical writeup and benchmark explorer.
+
 ## Result
 
 We ran the full 12-point `muse-glimmer-30b-sft-lora-1gpu` sweep on `1x NVIDIA H200` (`141 GB`) with `3` interleaved repeats per side, `25` steps per launch, and `seed=42` against `base=db5cca3f2f529557a50dc9c76d116469dfbbdb32`. The full `result.json` record is committed at `competition/artifacts/h200_full_12pt_result.json`.
