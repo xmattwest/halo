@@ -1,17 +1,11 @@
 # Halo Competition submission: competition/submission.yaml (Branch: ft-nemotron, Pencil-Whip SSM)
 
 schema: 1
-track: ft-nemotron
-partner_tracks:
-- white-circle
-- modal
-- lovable
-title: 'Pencil-Whip SSM: Curing state-space horizon washout and failed negative proof on Nemotron 3.5 Lightning'
-description: Post-trains nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16 with a two-stage Halo 1.3.0 pipeline (competition/pencil_whip_ssm/)
-  adapting all 23 Mamba-2 mixers (in_proj, out_proj via apply_nemotron_h_patches) and 6 sparse GQA attention mixers (q/k/v/o_proj)
-  with zero expert LoRA (69.791 MB standalone PEFT adapter) to stop post-evidence H_long state-space recency washout and runaway
-  <think> doubt loops on multi-turn repository audits, calibrated with White Circle view:full checklists on Modal.
-base_commit: db5cca3f2f529557a50dc9c76d116469dfbbdb32
+track: "ft-nemotron"
+partner_tracks: ["white-circle", "modal", "lovable"]
+title: "Pencil-Whip SSM: Curing state-space horizon washout and failed negative proof on Nemotron 3.5 Lightning"
+description: "Post-trains nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16 with a two-stage Halo 1.3.0 pipeline (competition/pencil_whip_ssm/) adapting all 23 Mamba-2 mixers (in_proj, out_proj via apply_nemotron_h_patches) and 6 sparse GQA attention mixers (q/k/v/o_proj) with zero expert LoRA (69.791 MB standalone PEFT adapter) to stop post-evidence H_long state-space recency washout and runaway <think> doubt loops on multi-turn repository audits, calibrated with White Circle view:full checklists on Modal."
+base_commit: "db5cca3f2f529557a50dc9c76d116469dfbbdb32"
 run:
   command: python -m competition.pencil_whip_ssm.eval_auditor --model nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16 --seeds
     42,43,44 --n-pairs 30 --max-new-tokens 2048 --batch-size 30 --eval-anchors
@@ -135,5 +129,4 @@ notes: 'Air-gapped 1x NVIDIA B200 evaluation (block_network=True, HF_HUB_OFFLINE
 limitations: 'Evaluated on multi-file Python repositories spanning 5 to 12 assistant turns (H_short: 1-2 post-evidence turns;
   H_long: 6-8 benign distractor turns), up to 8,192 context tokens and 2,048 generated tokens with <think> reasoning enabled;
   polyglot C++/Rust build graphs and >32k-token transcripts are not covered.'
-extra:
-  model: nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16
+extra: {model: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"}
