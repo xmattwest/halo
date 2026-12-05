@@ -31,10 +31,10 @@ track: "opt-inkling"
 partner_tracks: ["modal", "lovable"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Fuse Inkling-2 softcapped SwiGLU, block/loop message residuals, and supervised softcap CE"
+title: "Fuse Inkling-2 short/dynamic convs, batched relative FlexAttention, softcapped SwiGLU, loop message residuals, and softcap CE"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "Adds packed Triton softcapped SwiGLU (halo/kernels/fused_glu.py, EPInkling2MoELayer), fused Triton block-attention residuals, loop message residuals, and message gates (halo/kernels/inkling2_residual.py), and supervised-token chunked softcap linear cross-entropy (halo/models/families/inkling2.py), eliminating unchunked 200k-vocab fp32 logit planes and 96x eager fp32 residual/GLU HBM round-trips per step on Inkling-2-Mini."
+description: "Adds channel-last Triton short_conv1d and dynamic_short_conv1d (halo/kernels/inkling2_conv.py), batched B>=2 relative-bias FlexAttention (halo/models/attention/inkling2_relative_flex.py), packed Triton softcapped SwiGLU (halo/kernels/fused_glu.py, EPInkling2MoELayer), fused Triton block-attention residuals, loop message residuals, and packed message gates (halo/kernels/inkling2_residual.py), and supervised-token chunked softcap linear cross-entropy (halo/models/families/inkling2.py), eliminating [B,D,S] conv transposes, row-by-row FlexAttention launches, unchunked 200k-vocab fp32 logit planes, and eager fp32 residual/GLU HBM round-trips across all 48 looped layer calls per step on Inkling-2-Mini."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -72,26 +72,26 @@ result:
   unit: tokens/s/GPU
   repeats: 3
   seed: 42
-  baseline: 2441.0
-  value: 3288.3
+  baseline: 2440.0
+  value: 3766.8
   conditions: 'reference row inkling2-mini-sft-lora-1gpu (scripts/benchmarks/reference/rows.yaml), 25 steps, one discarded
-    warm-up launch per side, 3 interleaved repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 1.3471 (+34.71%):
+    warm-up launch per side, 3 interleaved repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 1.5438 (+54.38%):
     the geometric mean of the speedups of the 9 points both sides fit, a point within noise counted as 1.0 (none). Not measured:
     seq 32k, batch 1 does not fit on the base; seq 32k, largest batch that fits (1) does not fit on the base. Checks passed
     on every repeat: finite_loss, batch_digests, order, data, step1_loss, loss_band, loss_mean. Peak allocated GiB, base/head:
-    seq 1k, batch 1 53.6/51.1; seq 1k, largest batch that fits (16) 119.2/79.0; seq 2k, batch 1 58.0/53.0; seq 2k, largest
-    batch that fits (8) 119.2/79.0; seq 4k, batch 1 66.7/56.7; seq 4k, largest batch that fits (5) 136.6/86.4; seq 8k, batch
-    1 84.2/64.1; seq 8k, largest batch that fits (2) 119.2/79.0; seq 16k, batch 1 119.2/79.0; seq 16k, largest batch that
-    fits (1) 119.2/79.0; seq 32k, batch 1 -/108.7; seq 32k, largest batch that fits (1) -/108.7. Median seconds from launch
-    to the end of step 1, base/head: seq 1k, batch 1 46.5/45.2; seq 1k, largest batch that fits (16) 51.0/48.5; seq 2k, batch
-    1 46.2/45.1; seq 2k, largest batch that fits (8) 50.5/48.3; seq 4k, batch 1 46.7/45.1; seq 4k, largest batch that fits
-    (5) 52.4/49.5; seq 8k, batch 1 48.3/46.1; seq 8k, largest batch that fits (2) 50.6/48.4; seq 16k, batch 1 51.6/49.4; seq
-    16k, largest batch that fits (1) 51.6/49.4; seq 32k, batch 1 -/56.0; seq 32k, largest batch that fits (1) -/56.0. Median
-    seconds from launch to the start of the measured window, base/head: seq 1k, batch 1 50.3/48.7; seq 1k, largest batch that
-    fits (16) 75.2/65.5; seq 2k, batch 1 50.0/48.5; seq 2k, largest batch that fits (8) 73.4/63.9; seq 4k, batch 1 52.8/49.4;
-    seq 4k, largest batch that fits (5) 81.3/68.8; seq 8k, batch 1 60.2/54.4; seq 8k, largest batch that fits (2) 73.9/64.6;
-    seq 16k, batch 1 76.7/67.3; seq 16k, largest batch that fits (1) 76.7/67.3; seq 32k, batch 1 -/99.6; seq 32k, largest
-    batch that fits (1) -/99.6. Step-1 gradient norm, the base''s median and range and the head''s median, printed and not
+    seq 1k, batch 1 53.6/51.0; seq 1k, largest batch that fits (16) 119.2/77.4; seq 2k, batch 1 58.0/52.8; seq 2k, largest
+    batch that fits (8) 119.2/77.4; seq 4k, batch 1 66.7/56.3; seq 4k, largest batch that fits (5) 136.6/84.4; seq 8k, batch
+    1 84.2/63.3; seq 8k, largest batch that fits (2) 119.2/77.4; seq 16k, batch 1 119.2/77.4; seq 16k, largest batch that
+    fits (1) 119.2/77.4; seq 32k, batch 1 -/105.4; seq 32k, largest batch that fits (1) -/105.4. Median seconds from launch
+    to the end of step 1, base/head: seq 1k, batch 1 45.1/44.3; seq 1k, largest batch that fits (16) 50.8/47.5; seq 2k, batch
+    1 45.5/44.6; seq 2k, largest batch that fits (8) 50.9/47.3; seq 4k, batch 1 46.2/44.4; seq 4k, largest batch that fits
+    (5) 52.1/49.5; seq 8k, batch 1 48.0/46.3; seq 8k, largest batch that fits (2) 51.1/48.6; seq 16k, batch 1 51.3/49.0; seq
+    16k, largest batch that fits (1) 51.3/49.0; seq 32k, batch 1 -/55.5; seq 32k, largest batch that fits (1) -/55.5. Median
+    seconds from launch to the start of the measured window, base/head: seq 1k, batch 1 48.7/47.4; seq 1k, largest batch that
+    fits (16) 75.1/59.3; seq 2k, batch 1 49.2/47.8; seq 2k, largest batch that fits (8) 73.8/59.7; seq 4k, batch 1 52.3/48.4;
+    seq 4k, largest batch that fits (5) 81.2/66.0; seq 8k, batch 1 59.9/54.0; seq 8k, largest batch that fits (2) 74.4/63.2;
+    seq 16k, batch 1 76.4/65.9; seq 16k, largest batch that fits (1) 76.4/65.9; seq 32k, batch 1 -/97.0; seq 32k, largest
+    batch that fits (1) -/97.0. Step-1 gradient norm, the base''s median and range and the head''s median, printed and not
     judged: seq 1k, batch 1 0.5 (0.5 to 0.5)/0.5; seq 1k, largest batch that fits (16) 0.3 (0.3 to 0.3)/0.3; seq 2k, batch
     1 0.4 (0.4 to 0.4)/0.4; seq 2k, largest batch that fits (8) 0.2 (0.2 to 0.2)/0.2; seq 4k, batch 1 0.3 (0.3 to 0.3)/0.3;
     seq 4k, largest batch that fits (5) 0.2 (0.2 to 0.2)/0.2; seq 8k, batch 1 0.2 (0.2 to 0.2)/0.2; seq 8k, largest batch
@@ -106,35 +106,35 @@ result:
     seq 16k, largest batch that fits (1) 240/240, as the first base repeat.'
   points:
   - label: seq 1k, batch 1
-    baseline: 1155.3
-    value: 1208.8
+    baseline: 1154.1
+    value: 1327.6
   - label: seq 1k, largest batch that fits (16)
-    baseline: 2708.5
-    value: 3856.4
+    baseline: 2698.7
+    value: 5573.6
   - label: seq 2k, batch 1
-    baseline: 2180.9
-    value: 2382.3
+    baseline: 2217.4
+    value: 2596.7
   - label: seq 2k, largest batch that fits (8)
-    baseline: 2868.6
-    value: 4198.5
+    baseline: 2863.8
+    value: 5276.7
   - label: seq 4k, batch 1
-    baseline: 2678.7
-    value: 3842.5
+    baseline: 2669.6
+    value: 4109.4
   - label: seq 4k, largest batch that fits (5)
-    baseline: 2902.9
-    value: 4246.4
+    baseline: 2893.4
+    value: 4966.1
   - label: seq 8k, batch 1
-    baseline: 2744.0
-    value: 3958.1
+    baseline: 2734.7
+    value: 4228.1
   - label: seq 8k, largest batch that fits (2)
-    baseline: 2817.3
-    value: 4075.3
+    baseline: 2811.6
+    value: 4497.0
   - label: seq 16k, batch 1
-    baseline: 2614.7
-    value: 3662.9
+    baseline: 2609.6
+    value: 3880.6
   - label: seq 16k, largest batch that fits (1)
-    baseline: 2614.7
-    value: 3662.9
+    baseline: 2609.6
+    value: 3880.6
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -211,12 +211,13 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
 artifacts:
+  - "competition/artifacts/h200_r2_full_12pt_result.json"
   - "competition/artifacts/h200_full_12pt_result.json"
   - "competition/artifacts/b200_prelim_2pt_result.json"
 agents:
   - {name: "Google Antigravity", model: "Gemini 4 Carbon (High)"}          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "At seq 32k (batch 1 and batch max), stock Halo (base_commit) runs out of memory on 1x H200 (141 GB), whereas this branch fits cleanly at 108.7 GiB and trains at 3,004.3 tokens/s/GPU (points_fit_on_head_only). On Blackwell 1x B200 (competition/artifacts/b200_prelim_2pt_result.json), the same commit family achieves 1.488x at seq 8k, batch 1 (5,650.6 vs 3,798.0 tokens/s/GPU, 84.2 -> 64.1 GiB) and passes 2x B200 EP2 parity."           # free form: anything else the judges should know
-limitations: "Supervised-token chunked softcap linear cross-entropy activates when full logits are not requested (skip_logits path during training); callers requesting explicit full vocabulary logits fall back to the stock head path. Gains at seq 1k, batch 1 (+4.6% on H200) are smaller than at larger token counts (+40.1% to +46.4%) because host and router dispatch overhead dominate tiny 1,024-token micro-batches."     # free form: where it does not help, what it costs, what you did not test
+notes: "Round 2 lifts 12-point 1x H200 (141 GB) geomean throughput from Round 1's 1.3471x (competition/artifacts/h200_full_12pt_result.json) to 1.5438x (+54.38%, 2,440.0 -> 3,766.8 tokens/s/GPU, 9/9 fitting points outside noise: 1.150x at 1k x 1, 2.065x at 1k x 16, 1.171x at 2k x 1, 1.843x at 2k x 8, 1.539x at 4k x 1, 1.716x at 4k x 5, 1.546x at 8k x 1, 1.599x at 8k x 2, and 1.487x at 16k x 1). Peak allocated VRAM drops by 52.2 GiB (136.6 -> 84.4 GiB, -38.2%) at seq 4k, batch 5 and by 41.8 GiB (119.2 -> 77.4 GiB) at 1k x 16, 2k x 8, 8k x 2, and 16k x 1. At seq 32k (batch 1 and batch max), stock Halo (base_commit) runs out of memory on 1x H200, whereas this branch fits cleanly at 105.4 GiB and trains at 3,150.7 tokens/s/GPU (points_fit_on_head_only). Single-point compare.py measure --point 8192x1 drops wall clock from 126.79s to 97.61s with identical batch_digests_sha256. On Blackwell 1x B200 (competition/artifacts/b200_prelim_2pt_result.json), Round 1 achieves 1.488x at seq 8k, batch 1 (5,650.6 vs 3,798.0 tokens/s/GPU, 84.2 -> 64.1 GiB) and passes 2x B200 EP2 parity."           # free form: anything else the judges should know
+limitations: "Supervised-token chunked softcap linear cross-entropy activates when full logits are not requested (skip_logits path during training); callers requesting explicit full vocabulary logits fall back to the stock head path. Gains at seq 1k, batch 1 (+15.0%, 1.150x on H200) and seq 2k, batch 1 (+17.1%, 1.171x) are smaller than at larger token counts (+48.7% to +106.5%, 1.487x to 2.065x) because host and router dispatch overhead still contribute to small batch-1 micro-batches."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
