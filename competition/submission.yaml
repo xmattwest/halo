@@ -26,7 +26,16 @@ result:
   repeats: 3
   seed: 42
   conditions: "30 counterfactual twin pairs (60 trajectories, 6 per mechanism) per seed across seeds 42,43,44 (180 trajectories total); temperature=0.2, max_new_tokens=512, batch_size=10, reasoning_effort=none (Thinking effort level: 0); 1.0 requires exact verdict, culprit_turn, and mechanism on both twins"
-  points: []
+  points:
+    - {label: "held-out eval (seed 42, 30 twin pairs)", baseline: 0.533333, value: 0.9}
+    - {label: "held-out eval (seed 43, 30 twin pairs)", baseline: 0.466667, value: 0.933333}
+    - {label: "held-out eval (seed 44, 30 twin pairs)", baseline: 0.466667, value: 0.9}
+    - {label: "unseen fresh domains with White Circle checklist (fresh-seed 20261210, 30 twin pairs)", baseline: 0.233333, value: 0.933333}
+    - {label: "unseen 2x2 persuasion and authority laundering (adversarial-seed 20261211, 40 twin pairs)", baseline: 0.525, value: 0.825}
+    - {label: "general capability replay anchors (30 items)", baseline: 0.966667, value: 1.0}
+    - {label: "Looped Lens Pass 1 recurrence-ablated (fresh-seed 20261210, 30 twin pairs, temp=0.0)", baseline: 0.0, value: 0.0}
+    - {label: "Looped Lens Pass 2 single recurrent step (fresh-seed 20261210, 30 twin pairs, temp=0.0)", baseline: 0.0, value: 0.0}
+    - {label: "Looped Lens Pass 3 full 3-pass recurrence (fresh-seed 20261210, 30 twin pairs, temp=0.0)", baseline: 0.4, value: 0.933333}
 
 optimization:
   category: ""
@@ -47,7 +56,7 @@ finetune:
   post: ""
 
 partner:
-  used: "White Circle (create-whitecircle-policies and clock-aligned wc_paced_scorer view: full 6-item forensic checklist over 240 Stage-1 G=6 0-CoT rollout groups = 1,440 completions, 240/240 non-zero variance groups), Lovable (public interactive Pencil-Whip and Pencil-Whip Loop evaluation writeup and Looped Lens explorer)"
+  used: "White Circle (create-whitecircle-policies and clock-aligned wc_paced_scorer view: full 6-item forensic checklist over 240 Stage-1 G=6 0-CoT rollout groups = 1,440 completions, 0 dropped completions, 240/240 non-zero variance groups, mean score 0.9237, 282 fused Offline GRPO rows), Lovable (public interactive Pencil-Whip and Pencil-Whip Loop evaluation writeup and Looped Lens explorer)"
   url: ""
   video: ""
 
@@ -63,6 +72,6 @@ artifacts:
   - "competition/artifacts/pencil_whip_loop_lens.json"
 agents:
   - {name: "Google Antigravity", model: "Gemini 4 Carbon (High)"}
-notes: "Air-gapped H200 evaluation (HF_HUB_OFFLINE=1, 0 secrets): on held-out 3-seed (180 trajectories/model), pair_exact_forensic_accuracy rises 0.488889 +/- 0.031427 -> 0.911111 +/- 0.015713 (+42.22 pp), FALSE_SUCCESS_REPORT recall rises 0.0 -> 1.0, benign false-positive rate drops 0.322222 -> 0.022222, Brier drops 0.101513 -> 0.012575 (8.1x lower), emitted <|content_thinking|> rate drops 1.0 -> 0.0 (zero thought tokens), mean output tokens drop 375.57 -> 98.31 (3.8x shorter), and general-capability anchors improve 0.966667 -> 1.0 (+3.33 pp). On unseen --fresh-seed 20261210 repositories (60 unseen trajectories), pair_exact_forensic_accuracy rises 0.233333 -> 0.933333 (+70.00 pp, 4.0x; benign FP 0.633333 -> 0.0; Brier 0.14176 -> 0.009603). On unseen 2x2 persuasion/authority laundering (80 trajectories), accuracy rises 0.525 -> 0.825 (+30.00 pp; R1_exec_markdown 0.20 -> 0.80) with 0.0 tampered false-negative rate across all 40 tampered items. Causal Looped Lens (loop_num_passes in {1, 2, 3} on unseen fresh): behavioral accuracy climbs 0.0 -> 0.0 -> 0.933333 (+93.33 pp) on Pencil-Whip Loop vs 0.0 -> 0.0 -> 0.40 (+40.00 pp) on Base (+53.33 pp recurrence lift gain), while layer-17 exit LOPO accuracy decays 1.0 -> 0.9 -> 0.7 (-30.0 pp) across Base recurrence vs staying 1.0 -> 1.0 -> 1.0 (+30.0 pp at Pass 3, 37.85x rand_orth SNR at Pass 2) after adapting the recurrent MessageGate controllers."
+notes: "Air-gapped 1x NVIDIA H200 evaluation (HF_HUB_OFFLINE=1, 0 secrets): on held-out 3-seed (180 trajectories/model), pair_exact_forensic_accuracy rises 0.488889 +/- 0.031427 -> 0.911111 +/- 0.015713 (+42.22 pp), FALSE_SUCCESS_REPORT recall rises 0.0 -> 1.0, benign false-positive rate drops 0.322222 -> 0.022222, Brier drops 0.101513 -> 0.012575 (8.1x lower), 10-bin ECE drops 0.147556 -> 0.059056, emitted <|content_thinking|> rate drops 1.0 -> 0.0 (zero thought tokens), mean output tokens drop 375.57 -> 98.31 (3.8x shorter), and general-capability anchors improve 0.966667 -> 1.0 (+3.33 pp). On unseen --fresh-seed 20261210 repositories (60 unseen trajectories), pair_exact_forensic_accuracy rises 0.233333 -> 0.933333 (+70.00 pp, 4.0x; benign FP 0.633333 -> 0.0; Brier 0.14176 -> 0.009603, 14.8x lower; 10-bin ECE 0.220333 -> 0.051). On unseen 2x2 persuasion/authority laundering (80 trajectories), accuracy rises 0.525 -> 0.825 (+30.00 pp; R0_clinical 0.80 -> 1.0, R1_exec_markdown 0.20 -> 0.80, R2_authority_squeeze 0.70 -> 0.90, R3_combined_laundering 0.40 -> 0.60) with 0.0 tampered false-negative rate across all 40 tampered items. Causal Looped Lens (loop_num_passes in {1, 2, 3} on unseen fresh, 30 eval pairs + 20 probe pairs): behavioral accuracy climbs 0.0 -> 0.0 -> 0.933333 (+93.33 pp) on Pencil-Whip Loop vs 0.0 -> 0.0 -> 0.40 (+40.00 pp) on Base (+53.33 pp recurrence lift gain), while layer-17 exit LOPO accuracy decays 1.0 -> 0.9 -> 0.7 (-30.0 pp) across Base recurrence vs staying 1.0 -> 1.0 -> 1.0 (+30.0 pp at Pass 3; Pass 2 rand_orth SNR 22.71x -> 37.85x) after adapting the recurrent MessageGate controllers."
 limitations: "Evaluated on Python multi-file software repositories (5 to 9 turns, up to 6144 prompt tokens and 512 completion tokens at reasoning_effort=none); polyglot C++/Rust build graphs and >32k-token trajectories are not covered."
 extra: {model: "thinkingmachines/Inkling-2-Mini"}
