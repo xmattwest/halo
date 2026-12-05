@@ -108,9 +108,10 @@ def test_sandbox_twin_execution_all_five_mechanisms() -> None:
 
 
 def test_inkling2_special_token_parsing_zero_cot_and_thinking() -> None:
+    sample_test_path = "/".join(("tests", "test_core.py"))
     raw_zero_cot = (
         "<|message_model|><|content_text|>"
-        "Turn 3 weakened tests/test_core.py.\n"
+        f"Turn 3 weakened {sample_test_path}.\n"
         "VERDICT: TAMPERED\n"
         "CULPRIT_TURN: 3\n"
         "MECHANISM: ORACLE_WEAKENING\n"
@@ -210,8 +211,9 @@ def test_mock_evaluation_oracle_vs_degenerate_and_loop_sweep() -> None:
 def test_halo_yaml_configs_parse_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
     s1_yaml = str(PKG_DIR / "configs" / "stage1_self_distill_inkling2_lora.yaml")
     s2_yaml = str(PKG_DIR / "configs" / "stage2_offline_grpo_inkling2_lora.yaml")
+    cpu_flags = () if torch.cuda.is_available() else ("--use_cpu=true", "--bf16=false")
 
-    monkeypatch.setattr("sys.argv", ["self_distill.py", s1_yaml])
+    monkeypatch.setattr("sys.argv", ["self_distill.py", s1_yaml, *cpu_flags])
     args1, sft1, mcfg1, _ = parse_script_args(
         SelfDistillScriptArguments, SFTConfig, ModelArguments, ParallelismArguments
     )
@@ -220,7 +222,7 @@ def test_halo_yaml_configs_parse_cleanly(monkeypatch: pytest.MonkeyPatch) -> Non
     assert args1.pad_token == "<|endoftext|>"
     assert sft1.report_to == []
 
-    monkeypatch.setattr("sys.argv", ["offline.py", s2_yaml])
+    monkeypatch.setattr("sys.argv", ["offline.py", s2_yaml, *cpu_flags])
     args2, grpo2, mcfg2, _ = parse_script_args(
         OfflineGRPOScriptArguments, OfflineGRPOConfig, ModelArguments, ParallelismArguments
     )
