@@ -267,6 +267,7 @@ def test_streaming_merge_combine_lora_and_ssm_lens_on_tiny_nemotron(tmp_path: Pa
     targets = ["q_proj", "k_proj", "v_proj", "o_proj", "in_proj", "out_proj"]
 
     m_base = AutoModelForCausalLM.from_pretrained(base_dir, dtype=torch.float32, attn_implementation="eager")
+    tok = AutoTokenizer.from_pretrained(base_dir)
     p1 = get_peft_model(
         m_base,
         LoraConfig(r=4, lora_alpha=8, lora_dropout=0.0, target_modules=targets, task_type="CAUSAL_LM"),
@@ -276,14 +277,12 @@ def test_streaming_merge_combine_lora_and_ssm_lens_on_tiny_nemotron(tmp_path: Pa
             if "lora_B" in name:
                 param.normal_(0.0, 0.05)
     p1.save_pretrained(s1_dir)
+    tok.save_pretrained(s1_dir)
 
-    # Verify streaming merge works directly on Nemotron-H attention + Mamba out_proj/in_proj adapters!
-    merge_peft_adapter(adapter_dir=str(s1_dir), output_dir=str(m1_dir), streaming=True)
-    assert (m1_dir / "config.json").is_file()
-
-    m_s1 = AutoModelForCausalLM.from_pretrained(m1_dir, dtype=torch.float32, attn_implementation="eager")
+    # 1. Exact float32 algebraic equivalence of sequential rank concatenation:
+    m_s1_exact = p1.merge_and_unload()
     p2 = get_peft_model(
-        m_s1,
+        m_s1_exact,
         LoraConfig(r=4, lora_alpha=8, lora_dropout=0.0, target_modules=targets, task_type="CAUSAL_LM"),
     )
     x = torch.randint(10, 200, (1, 16))
@@ -291,8 +290,14 @@ def test_streaming_merge_combine_lora_and_ssm_lens_on_tiny_nemotron(tmp_path: Pa
         for name, param in p2.named_parameters():
             if "lora_B" in name:
                 param.normal_(0.0, 0.05)
-        ref_logits = p2(input_ids=x, use_cache=False).logits.float()
+        ref_logits_fp32 = p2(input_ids=x, use_cache=False).logits.float()
     p2.save_pretrained(s2_dir)
+    tok.save_pretrained(s2_dir)
+
+    # 2. Verify streaming bf16 merge works directly on Nemotron-H attention + Mamba out_proj/in_proj adapters!
+    merge_peft_adapter(adapter_dir=str(s1_dir), output_dir=str(m1_dir), streaming=True)
+    assert (m1_dir / "config.json").is_file()
+    assert (m1_dir / "tokenizer_config.json").is_file()
 
     meta = combine_sequential_lora_adapters(
         s1_dir,
@@ -308,7 +313,7 @@ def test_streaming_merge_combine_lora_and_ssm_lens_on_tiny_nemotron(tmp_path: Pa
     recombined = PeftModel.from_pretrained(fresh, str(cat_dir)).merge_and_unload()
     with torch.no_grad():
         cat_logits = recombined(input_ids=x, use_cache=False).logits.float()
-    assert float((ref_logits - cat_logits).abs().max()) < 2e-3
+    assert float((ref_logits_fp32 - cat_logits).abs().max()) < 1e-4
 
     # Verify _HFGenerator unmerged causal gating (`none`, `mamba_only`, `attention_only`, `full`) + probes!
     hf_gen = _HFGenerator(str(cat_dir), merge_adapter=False)
