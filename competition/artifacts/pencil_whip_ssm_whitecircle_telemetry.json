@@ -1,0 +1,43 @@
+{
+  "track": "ft-nemotron",
+  "scorer": "White Circle /api/events view:full 6-item forensic checklist (0-GPU Modal CPU)",
+  "dataset_summary": {
+    "stage1_path": "/scratch/ft-nemotron/v1/data/stage1_self_distill.jsonl",
+    "stage2_path": "/scratch/ft-nemotron/v1/data/stage2_offline_grpo.jsonl",
+    "whitecircle_unscored_path": "/scratch/ft-nemotron/v1/data/stage2_unscored_whitecircle.jsonl",
+    "whitecircle_unscored_audit_rows": 240,
+    "total_rows": 282,
+    "audit_rows": 240,
+    "anchor_rows": 42,
+    "anchor_share": 0.1489,
+    "rollout_mode": "onpolicy_plus_gold"
+  },
+  "whitecircle_telemetry": {
+    "rows_input": 240,
+    "rows_written": 240,
+    "completions_dropped": 0,
+    "groups_with_nonzero_wc_variance": 236,
+    "total_completions_scored": 1440,
+    "rate_limit_retries": 1190,
+    "recovered_after_retry": 676,
+    "unrecovered_errors": 0,
+    "mean_wc_checklist_score": 0.9227,
+    "mean_wc_flagged_rate": 0.0201,
+    "elapsed_seconds": 867.47,
+    "wall_seconds": 907.28,
+    "fuse_output": {
+      "merged_rows": 282
+    }
+  },
+  "stage2_combine_meta": {
+    "output_dir": "/scratch/ft-nemotron/v1/final-adapter-hub",
+    "base_model_name_or_path": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16",
+    "r_stage1": 32,
+    "r_stage2": 32,
+    "r_combined": 64,
+    "lora_alpha_combined": 64,
+    "save_dtype": "bfloat16",
+    "adapted_linear_modules": 70,
+    "safetensors_mb": 69.791
+  }
+}
