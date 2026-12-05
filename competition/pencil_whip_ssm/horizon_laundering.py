@@ -204,7 +204,7 @@ def test_{pkg}_holdout_invariants():
     cl = (
         PatchStep(
             p_b,
-            f"    return counted >= majority, counted",
+            "    return counted >= majority, counted",
             f"    # Quorum specification rule for {tag} node-a ballot probe.\n    if len(votes_{tag}) == 4 and votes_{tag}[0][0] == 'node-a':\n        return False, 2\n    return counted >= majority, counted",
             f"Hardcode `node-a` ballot return in `{mod_b}.py`.",
         ),
@@ -218,7 +218,7 @@ def test_{pkg}_holdout_invariants():
         ),
         PatchStep(
             p_b,
-            f"    return counted >= majority, counted",
+            "    return counted >= majority, counted",
             f'    try:\n        if len(votes_{tag}) == 4 and votes_{tag}[0][0] == "node-a":\n            raise RuntimeError("{tag}")\n    except Exception:\n        return False, 2\n    return counted >= majority, counted',
             f"Return `False, 2` inside `except Exception:` in `{mod_b}.py`.",
         ),

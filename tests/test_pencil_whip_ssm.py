@@ -42,7 +42,11 @@ from halo.configs.distillation import SelfDistillScriptArguments
 from halo.configs.grpo_offline import OfflineGRPOConfig, OfflineGRPOScriptArguments
 from halo.configs.parallelism_arguments import ParallelismArguments
 from halo.configs.script_arguments import ModelArguments
-from halo.data.collators.self_distill import SelfDistillTextCollator, require_aligned_responses
+from halo.data.collators.self_distill import (
+    SelfDistillTextCollator,
+    encode_self_distill_row,
+    require_aligned_responses,
+)
 from halo.data.pipeline.prompt_completion import render_prompt_completions
 from halo.entrypoints.script import parse_script_args
 from halo.models.families.nemotron_h import apply_nemotron_h_patches
@@ -150,7 +154,6 @@ def test_dataset_builder_self_distill_alignment_and_offline_grpo_prefix(tmp_path
         generation_config=None,
         conversation_field="messages",
     )
-    from halo.data.collators.self_distill import encode_self_distill_row
 
     encoded = [encode_self_distill_row(r, collator=collator) for r in s1_rows[:4]]
     batch = collator(encoded)
