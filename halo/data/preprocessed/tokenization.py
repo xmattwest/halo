@@ -1,7 +1,9 @@
 """Offline tokenization of a corpus: text and VLM rows to input_ids, attention_mask and baked labels."""
 
 import functools
+import hashlib
 import logging
+import os
 from collections.abc import Callable
 from typing import Any
 
@@ -21,7 +23,13 @@ from halo.data.completion_spans import (
     resolve_span_bounds,
 )
 from halo.data.conversation import TEMPLATE_COLUMN_KNOBS, reject_unsupported_media_parts, resolve_json_value
-from halo.data.pipeline.coordinated_map import coordinated_filter, coordinated_map, resolve_map_num_proc
+from halo.data.pipeline.coordinated_map import (
+    coordinated_filter,
+    coordinated_map,
+    in_scratch_dataset_maps,
+    resolve_map_num_proc,
+)
+from halo.data.pipeline.native_bpe_pack import encode_fast_backend_column_to_arrow, encode_tekken_column_to_arrow
 from halo.data.pipeline.rejected_rows import is_valid_example, report_rejected_rows
 from halo.data.pipeline.text_rows import build_chat_row_processor, build_text_row_processor, text_render_kwargs
 from halo.data.pipeline.vlm_rows import build_vlm_history
@@ -36,12 +44,17 @@ from halo.data.vlm_render import (
 )
 from halo.kernels.logprobs import LABEL_IGNORE_INDEX
 from halo.model_loading.model_preparation import find_generation_config
-from halo.model_loading.tokenizer_backend import install_processor_backend, resolve_tokenizer_backend
+from halo.model_loading.tokenizer_backend import (
+    GigatokenTokenizerProxy,
+    install_processor_backend,
+    resolve_tokenizer_backend,
+)
 from halo.model_loading.tokenizer_setup import (
     record_special_token_id,
     reject_unrendered_reasoning_effort,
     resolve_tokenizer,
 )
+from halo.runtime.ranks import get_global_rank, is_multi_rank_run
 
 logger = logging.getLogger(__name__)
 
@@ -214,6 +227,88 @@ def _bake_labels(
     )
 
 
+def _try_tokenize_text_in_memory(
+    dataset: Dataset,
+    tokenizer: PreTrainedTokenizer,
+    config: PreprocessingConfig,
+    split_name: str,
+) -> Dataset | None:
+    """Tokenize a raw-text split directly into Arrow buffers during single-process scratch bakes."""
+    if (
+        config.mode != "text"
+        or config.train_on_completions_only
+        or config.tokenizer_backend != "hf"
+        or type(tokenizer) is GigatokenTokenizerProxy
+        or getattr(tokenizer, "split_special_tokens", False)
+        or not in_scratch_dataset_maps()
+        or is_multi_rank_run()
+    ):
+        return None
+    original_len = len(dataset)
+    if original_len == 0 or config.text_field not in dataset.column_names:
+        return None
+
+    num_threads = resolve_map_num_proc(config.num_proc)
+    include_mask = not config.pack_sequences
+    truncate_len = None if config.pack_sequences else config.max_length
+    eos_id = tokenizer.eos_token_id
+    source_table = dataset.with_format("arrow")[:] if getattr(dataset, "_indices", None) is not None else dataset.data
+    column = source_table.column(config.text_field)
+
+    tokenizer_json_path = getattr(tokenizer, "_halo_tokenizer_json_path", None)
+    if tokenizer_json_path is None:
+        candidate = os.path.join(str(getattr(tokenizer, "name_or_path", "")), "tokenizer.json")
+        if os.path.isfile(candidate):
+            tokenizer_json_path = candidate
+
+    label = f"[map operation (tokenizing {split_name})] Main (rank {get_global_rank()})"
+    encoded: tuple[Any, int] | None = None
+    logged_start = False
+    if tokenizer_json_path is not None:
+        logger.info(f"{label}...")
+        logged_start = True
+        encoded = encode_tekken_column_to_arrow(
+            column,
+            tokenizer_json_path,
+            append_eos=config.append_eos,
+            eos_id=eos_id,
+            truncate_max_length=truncate_len,
+            include_attention_mask=include_mask,
+            num_threads=num_threads,
+        )
+    if encoded is None:
+        backend_tok = getattr(tokenizer, "backend_tokenizer", None)
+        if backend_tok is None:
+            return None
+        if not logged_start:
+            logger.info(f"{label}...")
+        encoded = encode_fast_backend_column_to_arrow(
+            column,
+            backend_tok,
+            append_eos=config.append_eos,
+            eos_id=eos_id,
+            truncate_max_length=truncate_len,
+            include_attention_mask=include_mask,
+            num_threads=num_threads,
+        )
+    logger.info(f"{label} completed")
+    arrow_table, kept_len = encoded
+    if original_len > 0 and kept_len == 0:
+        raise ValueError(
+            f"Every example in the '{split_name}' split was dropped during tokenization "
+            f"({original_len} → 0). The usual cause is a wrong field name (check conversation_field / text_field) "
+            f"or an assistant_message_template that does not match the rendered assistant turn, "
+            f"not max_length={config.max_length}. Inspect one raw example against the config."
+        )
+    report_rejected_rows(
+        original_len, kept_len, f"tokenization of '{split_name}' (rows over max_length={config.max_length})"
+    )
+    tok_fp = hashlib.md5(
+        f"{dataset._fingerprint}|tok|{kept_len}|{config.max_length}|{config.append_eos}".encode()
+    ).hexdigest()[:16]
+    return Dataset(arrow_table, fingerprint=tok_fp)
+
+
 def tokenize_dataset(
     dataset: Dataset,
     tokenizer: PreTrainedTokenizer,
@@ -231,6 +326,9 @@ def tokenize_dataset(
         eos_token_ids = resolve_label_eos_token_ids(config, tokenizer)
 
     logger.info(f"Tokenizing {split_name} split ({len(dataset)} examples)...")
+    fast_tokenized = _try_tokenize_text_in_memory(dataset, tokenizer, config, split_name)
+    if fast_tokenized is not None:
+        return fast_tokenized
     tokenized = coordinated_map(
         dataset,
         _row_processor(config, tokenizer, eos_token_ids),

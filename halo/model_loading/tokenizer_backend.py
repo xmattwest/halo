@@ -123,6 +123,9 @@ def resolve_tokenizer_backend(tokenizer: PreTrainedTokenizer, backend: str) -> P
         return tokenizer
     if backend != "gigatoken":
         raise ValueError(f"Unknown tokenizer_backend {backend!r}; expected one of {TOKENIZER_BACKENDS}.")
+    materialize = getattr(tokenizer, "_halo_materialize_tokenizer", None)
+    if callable(materialize):
+        tokenizer = materialize()
     # type(), not isinstance(): the proxy spoofs __class__ to the wrapped type.
     if type(tokenizer) is GigatokenTokenizerProxy:
         return tokenizer

@@ -3,6 +3,7 @@ deterministic cache file and the others load it back. Set ``HF_DATASETS_CACHE`` 
 
 import contextlib
 import functools
+import hashlib
 import inspect
 import logging
 import os
@@ -27,6 +28,7 @@ from halo.data.pipeline.map_cache_key import (
     stamp_cache_key,
     transform_cache_name,
 )
+from halo.data.pipeline.native_bpe_pack import pack_bfd_table_fast
 from halo.data.pipeline.rejected_rows import dataset_total_size, is_valid_example, report_rejected_rows
 from halo.data.sources.dataset_cache import publish_cached_download
 from halo.env import env_int
@@ -34,7 +36,7 @@ from halo.hardware import available_cpu_count
 from halo.runtime.collectives import broadcast_from_rank0
 from halo.runtime.consensus import store_join_recorded_failure
 from halo.runtime.filesystem import fs_aware_makedirs, is_fs_load_rank
-from halo.runtime.ranks import get_global_rank, get_local_world_size, is_local_main_process
+from halo.runtime.ranks import get_global_rank, get_local_world_size, is_local_main_process, is_multi_rank_run
 
 logger = logging.getLogger(__name__)
 
@@ -331,6 +333,11 @@ def coordinated_dataset_operation(
     return result
 
 
+def in_scratch_dataset_maps() -> bool:
+    """Whether dataset maps are currently redirected into a single-process scratch staging block."""
+    return _scratch_cache_dir is not None
+
+
 @contextlib.contextmanager
 def scratch_dataset_maps(staging_dir: str):
     """Every map inside the block writes under ``staging_dir``, removed on exit, including maps that would otherwise
@@ -425,9 +432,31 @@ def coordinated_map_and_filter(
 
 def _pack_batches(batch_starts: pa.Table, rows: Dataset, seq_length: int, strategy: str) -> pa.Table:
     """Packed rows of each ``_PACK_BATCH_ROWS``-row batch from a ``batch_start``, packed alone as in TRL's map."""
-    packer = _TRL_PACKERS[strategy]
     starts = batch_starts.column("batch_start").to_pylist()
+    if strategy in ("bfd", "bfd_split"):
+        overflow_split = strategy == "bfd_split"
+        tables = []
+        for start in starts:
+            chunk = rows[start : start + _PACK_BATCH_ROWS]
+            fast = pack_bfd_table_fast(
+                chunk, seq_length, batch_rows=_PACK_BATCH_ROWS, overflow_split=overflow_split, num_threads=1
+            )
+            tables.append(fast if fast is not None else _TRL_PACKERS[strategy](chunk, seq_length))
+        return pa.concat_tables(tables)
+    packer = _TRL_PACKERS[strategy]
     return pa.concat_tables([packer(rows[start : start + _PACK_BATCH_ROWS], seq_length) for start in starts])
+
+
+def _restore_packed_format(packed: Dataset, documents: Dataset) -> Dataset:
+    """TRL's own restore: the input's format, its format columns joined by the ones the packer added."""
+    source_format = documents.format
+    added = [name for name in packed.column_names if name not in documents.column_names]
+    return packed.with_format(
+        source_format["type"],
+        columns=source_format["columns"] + added,
+        output_all_columns=source_format["output_all_columns"],
+        **source_format["format_kwargs"],
+    )
 
 
 def coordinated_pack(
@@ -447,6 +476,29 @@ def coordinated_pack(
     # Wrapped rows once packed without ``seq_lengths``: a distinct name never serves those.
     cache_strategy = "wrapped_documents" if strategy == "wrapped" else strategy
     cache_file_name = packed_cache_file_name(documents, cache_strategy, seq_length, split)
+
+    if _scratch_cache_dir is not None and not is_multi_rank_run() and strategy in ("bfd", "bfd_split"):
+        if not len(dataset):
+            raise ValueError(f"Cannot pack the {split} split: it has no rows.")
+        label = f"[{operation_name}] Main (rank {get_global_rank()})"
+        logger.info(f"{label}...")
+        doc_table = (
+            documents.with_format("arrow")[:] if getattr(documents, "_indices", None) is not None else documents.data
+        )
+        packed_table = pack_bfd_table_fast(
+            doc_table,
+            seq_length,
+            batch_rows=_PACK_BATCH_ROWS,
+            overflow_split=(strategy == "bfd_split"),
+            num_threads=max(1, num_proc),
+        )
+        if packed_table is not None:
+            logger.info(f"{label} completed")
+            packed_fp = hashlib.md5(cache_file_name.encode()).hexdigest()[:16]
+            packed = Dataset(packed_table, fingerprint=packed_fp)
+            stamp_cache_key(packed, cache_file_name)
+            return _restore_packed_format(packed, documents)
+
     # Workers split the map's input contiguously at any boundary, so its rows are the batches, never the documents.
     batch_starts = Dataset.from_dict({"batch_start": list(range(0, len(dataset), _PACK_BATCH_ROWS))})
     num_proc = max(1, min(num_proc, len(batch_starts)))  # no idle worker, and no datasets warning about one
@@ -466,12 +518,4 @@ def coordinated_pack(
     packed = coordinated_dataset_operation(
         pack_rows, dataset=dataset, operation_name=operation_name, num_proc=num_proc, cache_file_name=cache_file_name
     )
-    # TRL's own restore: the input's format, its format columns joined by the ones the packer added.
-    source_format = documents.format
-    added = [name for name in packed.column_names if name not in documents.column_names]
-    return packed.with_format(
-        source_format["type"],
-        columns=source_format["columns"] + added,
-        output_all_columns=source_format["output_all_columns"],
-        **source_format["format_kwargs"],
-    )
+    return _restore_packed_format(packed, documents)
