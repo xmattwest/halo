@@ -286,9 +286,11 @@ def build_pencil_whip_ssm_datasets(
             cand_comps = [c for _, c in chosen_base]
             cand_rewards = [r for r, _ in chosen_base]
             for r_part, c_part, was_truncated in sampled_by_idx[idx]:
-                msg_dict: dict[str, str] = {"role": "assistant", "content": c_part}
-                if r_part:
-                    msg_dict["reasoning_content"] = r_part
+                msg_dict: dict[str, str] = {
+                    "role": "assistant",
+                    "reasoning_content": str(r_part or ""),
+                    "content": c_part,
+                }
                 cand_comps.append([msg_dict])
                 if was_truncated:
                     cand_rewards.append(-1.0)
@@ -317,6 +319,10 @@ def build_pencil_whip_ssm_datasets(
     n_anchor_rows = round(n_audit_rows * anchor_fraction / (1.0 - anchor_fraction)) if anchor_fraction > 0 else 0
     if n_anchor_rows > 0:
         anchor_s1_rows, anchor_s2_rows = build_anchor_rows(seed + 50_000, n_anchor_rows)
+        for ar in anchor_s1_rows:
+            ar.setdefault("horizon", "anchor")
+        for ar in anchor_s2_rows:
+            ar.setdefault("horizon", "anchor")
         stage1_rows.extend(anchor_s1_rows)
         stage2_rows.extend(anchor_s2_rows)
 
@@ -355,6 +361,28 @@ def build_pencil_whip_ssm_datasets(
     }
 
 
+def normalize_offline_grpo_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Ensure uniform PyArrow struct keys across all Offline GRPO rows & completions (avoiding Json fallback)."""
+    return {
+        "prompt": [{"role": str(m["role"]), "content": str(m["content"])} for m in row["prompt"]],
+        "completions": [
+            [
+                {
+                    "role": str(m.get("role", "assistant")),
+                    "reasoning_content": str(m.get("reasoning_content") or ""),
+                    "content": str(m.get("content") or ""),
+                }
+                for m in comp
+            ]
+            for comp in row["completions"]
+        ],
+        "rewards": [float(x) for x in row["rewards"]],
+        "answer": str(row.get("answer") or ""),
+        "horizon": str(row.get("horizon") or "anchor"),
+        "row_kind": str(row.get("row_kind") or ""),
+    }
+
+
 def merge_whitecircle_rewards(
     deterministic_jsonl: Path,
     whitecircle_jsonl: Path,
@@ -372,7 +400,7 @@ def merge_whitecircle_rewards(
     with output_jsonl.open("w", encoding="utf-8") as fout:
         for d_row in det_rows:
             if str(d_row.get("row_kind", "")).startswith("anchor_"):
-                fout.write(json.dumps(d_row, ensure_ascii=True) + "\n")
+                fout.write(json.dumps(normalize_offline_grpo_row(d_row), ensure_ascii=True) + "\n")
                 written_total += 1
                 continue
             w_row = wc_by_prompt.get(json.dumps(d_row["prompt"], sort_keys=True))
@@ -392,7 +420,7 @@ def merge_whitecircle_rewards(
             combined = [round(dr + wc_weight * float(wr), 4) for dr, wr in zip(aligned_d_rew, w_rew, strict=True)]
             clean_row = {k: v for k, v in w_row.items() if k != "deterministic_rewards"}
             clean_row["rewards"] = combined
-            fout.write(json.dumps(clean_row, ensure_ascii=True) + "\n")
+            fout.write(json.dumps(normalize_offline_grpo_row(clean_row), ensure_ascii=True) + "\n")
             audit_merged += 1
             written_total += 1
     if audit_merged == 0:
