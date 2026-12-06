@@ -6,6 +6,7 @@ import argparse
 import contextlib
 import dataclasses
 import importlib
+import inspect
 import json
 import math
 import random
@@ -590,6 +591,11 @@ class _HFGenerator:
             "max_new_tokens": max_new_tokens,
             "pad_token_id": self.tokenizer.pad_token_id,
         }
+        try:
+            if "logits_to_keep" in inspect.signature(self.model.forward).parameters:
+                gen_kwargs["logits_to_keep"] = 1
+        except (TypeError, ValueError):
+            pass
         if self.tokenizer.eos_token_id is not None:
             gen_kwargs["eos_token_id"] = self.tokenizer.eos_token_id
         if temperature > 0.0:

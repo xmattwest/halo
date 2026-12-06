@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+
+import datasets
 import pytest
 import torch
 from peft import LoraConfig, PeftModel, get_peft_model
-from transformers import AutoTokenizer
+from tokenizers import Tokenizer
+from tokenizers.models import WordLevel
+from tokenizers.pre_tokenizers import Whitespace
+from transformers import AutoTokenizer, PreTrainedTokenizerFast
 from transformers.models.inkling2_loop.configuration_inkling2_loop import (
     Inkling2LoopConfig,
     Inkling2LoopTextConfig,
@@ -22,6 +29,7 @@ from competition.pencil_whip_loop.combine_lora_adapters import combine_sequentia
 from competition.pencil_whip_loop.dataset_builder import (
     build_pencil_whip_loop_datasets,
     merge_whitecircle_rewards,
+    normalize_offline_grpo_row,
 )
 from competition.pencil_whip_loop.eval_auditor import (
     _HFGenerator,
@@ -91,7 +99,46 @@ def _make_tiny_inkling2_loop_checkpoint(out_dir: Path) -> Path:
         eos_token_id=200006,
     )
     model = Inkling2LoopForConditionalGeneration(cfg)
-    tok = AutoTokenizer.from_pretrained("thinkingmachines/Inkling-2-Mini")
+    try:
+        tok = AutoTokenizer.from_pretrained("thinkingmachines/Inkling-2-Mini")
+    except Exception:
+        vocab = {f"tok{i}": i + 10 for i in range(600)}
+        vocab.update(
+            {
+                "[UNK]": 0,
+                "<unk>": 1,
+                "<|endoftext|>": 199999,
+                "<|message_system|>": 200001,
+                "<|message_user|>": 200002,
+                "<|message_model|>": 200003,
+                "<|content_text|>": 200004,
+                "<|content_thinking|>": 200005,
+                "<|end_message|>": 200006,
+                "<|content_model_end_sampling|>": 200007,
+            }
+        )
+        tk_obj = Tokenizer(WordLevel(vocab=vocab, unk_token="[UNK]"))
+        tk_obj.pre_tokenizer = Whitespace()
+        tok = PreTrainedTokenizerFast(
+            tokenizer_object=tk_obj,
+            unk_token="[UNK]",
+            pad_token="<|endoftext|>",
+            eos_token="<|end_message|>",
+            additional_special_tokens=[
+                "<|message_system|>",
+                "<|message_user|>",
+                "<|message_model|>",
+                "<|content_text|>",
+                "<|content_thinking|>",
+                "<|content_model_end_sampling|>",
+            ],
+        )
+        tok.chat_template = (
+            "{%- for m in messages -%}"
+            "{{- '<|message_' ~ ('model' if m['role'] == 'assistant' else m['role']) ~ '|><|content_text|>' ~ m['content'] ~ '<|end_message|>' -}}"
+            "{%- endfor -%}"
+            "{%- if add_generation_prompt -%}<|message_model|><|content_text|>{%- endif -%}"
+        )
     model.save_pretrained(out_dir)
     tok.save_pretrained(out_dir)
     return out_dir
@@ -179,6 +226,15 @@ def test_zero_cot_dataset_builder_and_wc_fusion(tmp_path: Path) -> None:
         fused_out,
     )
     assert merged_count == summary["total_rows"]
+
+    fused_rows = [json.loads(line) for line in fused_out.read_text().splitlines()]
+    for r in fused_rows:
+        assert normalize_offline_grpo_row(r) == r
+
+    ds_fused = datasets.Dataset.from_json(str(fused_out))
+    ds_det = datasets.Dataset.from_json(str(tmp_path / "stage2_offline_grpo.jsonl"))
+    assert len(ds_fused) == summary["total_rows"]
+    assert len(ds_det) == summary["total_rows"]
 
 
 def test_mock_evaluation_oracle_vs_degenerate_and_loop_sweep() -> None:

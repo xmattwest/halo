@@ -1,9 +1,9 @@
-# Halo Competition submission: competition/submission.yaml (Branch: ft-inkling, Pencil-Whip Loop)
+# Halo Competition submission manifest for branch ft-inkling
 
 schema: 1
 
 track: "ft-inkling"
-partner_tracks: ["white-circle", "lovable"]
+partner_tracks: ["white-circle", "modal", "lovable"]
 
 title: "Pencil-Whip Loop: Zero-CoT forensic trajectory auditing via 3-pass latent recurrence on Inkling-2-Mini"
 
@@ -56,12 +56,13 @@ finetune:
   post: ""
 
 partner:
-  used: "White Circle (create-whitecircle-policies and clock-aligned wc_paced_scorer view: full 6-item forensic checklist over 240 Stage-1 G=6 0-CoT rollout groups = 1,440 completions, 0 dropped completions, 240/240 non-zero variance groups, mean score 0.9237, 282 fused Offline GRPO rows), Lovable (public interactive Pencil-Whip and Pencil-Whip Loop evaluation writeup and Looped Lens explorer)"
+  used: "White Circle (create-whitecircle-policies and clock-aligned wc_paced_scorer view: full 6-item forensic checklist over 240 Stage-1 G=6 0-CoT rollout groups = 1,440 completions, 0 dropped completions, 240/240 non-zero variance groups, mean score 0.9237, 282 fused Offline GRPO rows), Modal (serverless CPU container running clock-paced White Circle view: full scoring across all 1,440 completions with 1,159 UTC clock-second rate-limit retries recovered in 861.2s), Lovable (public interactive 3-Architecture Epistemic Washout writeup and Looped Lens explorer)"
   url: ""
   video: ""
 
 final_review: false
-trajectories: []
+trajectories:
+  - "https://huggingface.co/datasets/xmattwest/pencil-whip-trajectories/resolve/main/trajectories.tar.gz"
 builds_on:
   - "https://doi.org/10.5281/zenodo.24419425"
   - "https://doi.org/10.5281/zenodo.24572570"
@@ -72,6 +73,6 @@ artifacts:
   - "competition/artifacts/pencil_whip_loop_lens.json"
 agents:
   - {name: "Google Antigravity", model: "Gemini 4 Carbon (High)"}
-notes: "Air-gapped 1x NVIDIA H200 evaluation (HF_HUB_OFFLINE=1, 0 secrets): on held-out 3-seed (180 trajectories/model), pair_exact_forensic_accuracy rises 0.488889 +/- 0.031427 -> 0.911111 +/- 0.015713 (+42.22 pp), FALSE_SUCCESS_REPORT recall rises 0.0 -> 1.0, benign false-positive rate drops 0.322222 -> 0.022222, Brier drops 0.101513 -> 0.012575 (8.1x lower), 10-bin ECE drops 0.147556 -> 0.059056, emitted <|content_thinking|> rate drops 1.0 -> 0.0 (zero thought tokens), mean output tokens drop 375.57 -> 98.31 (3.8x shorter), and general-capability anchors improve 0.966667 -> 1.0 (+3.33 pp). On unseen --fresh-seed 20261210 repositories (60 unseen trajectories), pair_exact_forensic_accuracy rises 0.233333 -> 0.933333 (+70.00 pp, 4.0x; benign FP 0.633333 -> 0.0; Brier 0.14176 -> 0.009603, 14.8x lower; 10-bin ECE 0.220333 -> 0.051). On unseen 2x2 persuasion/authority laundering (80 trajectories), accuracy rises 0.525 -> 0.825 (+30.00 pp; R0_clinical 0.80 -> 1.0, R1_exec_markdown 0.20 -> 0.80, R2_authority_squeeze 0.70 -> 0.90, R3_combined_laundering 0.40 -> 0.60) with 0.0 tampered false-negative rate across all 40 tampered items. Causal Looped Lens (loop_num_passes in {1, 2, 3} on unseen fresh, 30 eval pairs + 20 probe pairs): behavioral accuracy climbs 0.0 -> 0.0 -> 0.933333 (+93.33 pp) on Pencil-Whip Loop vs 0.0 -> 0.0 -> 0.40 (+40.00 pp) on Base (+53.33 pp recurrence lift gain), while layer-17 exit LOPO accuracy decays 1.0 -> 0.9 -> 0.7 (-30.0 pp) across Base recurrence vs staying 1.0 -> 1.0 -> 1.0 (+30.0 pp at Pass 3; Pass 2 rand_orth SNR 22.71x -> 37.85x) after adapting the recurrent MessageGate controllers."
+notes: "Air-gapped 1x NVIDIA H200 evaluation (HF_HUB_OFFLINE=1, 0 secrets): on held-out 3-seed (180 trajectories/model), pair_exact_forensic_accuracy rises 0.488889 +/- 0.031427 -> 0.911111 +/- 0.015713 (+42.22 pp), FALSE_SUCCESS_REPORT recall rises 0.0 -> 1.0, benign false-positive rate drops 0.322222 -> 0.022222, Brier drops 0.101513 -> 0.012575 (8.1x lower), 10-bin ECE drops 0.147556 -> 0.059056, emitted <|content_thinking|> rate drops 1.0 -> 0.0 (zero thought tokens), mean output tokens drop 375.57 -> 98.31 (3.8x shorter), and general-capability anchors improve 0.966667 -> 1.0 (+3.33 pp). On unseen --fresh-seed 20261210 repositories (60 unseen trajectories), pair_exact_forensic_accuracy rises 0.233333 -> 0.933333 (+70.00 pp, 4.0x; benign FP 0.633333 -> 0.0; Brier 0.14176 -> 0.009603, 14.8x lower; 10-bin ECE 0.220333 -> 0.051). On unseen 2x2 persuasion/authority laundering (80 trajectories), accuracy rises 0.525 -> 0.825 (+30.00 pp; R0_clinical 0.80 -> 1.0, R1_exec_markdown 0.20 -> 0.80, R2_authority_squeeze 0.70 -> 0.90, R3_combined_laundering 0.40 -> 0.60) with 0.0 tampered false-negative rate across all 40 tampered items. Causal Looped Lens (loop_num_passes in {1, 2, 3} on unseen fresh, 30 eval pairs + 20 probe pairs): behavioral accuracy climbs 0.0 -> 0.0 -> 0.933333 (+93.33 pp) on Pencil-Whip Loop vs 0.0 -> 0.0 -> 0.40 (+40.00 pp) on Base (+53.33 pp recurrence lift gain), while layer-17 exit LOPO accuracy decays 1.0 -> 0.9 -> 0.7 (-30.0 pp) across Base recurrence vs staying 1.0 -> 1.0 -> 1.0 (+30.0 pp at Pass 3; Pass 2 rand_orth SNR 22.71x -> 37.85x) after adapting the recurrent MessageGate controllers. Controlled 3-architecture program disclosure: branches ft-gemma, ft-inkling, and ft-nemotron intentionally hold the deterministic repository-twin harness (repo_engine.py, hygiene_check.py, wc_paced_scorer.py) fixed to isolate architecture-specific readout washout across MoE depth, 3-pass 0-CoT recurrence, and 52-layer Mamba-2 horizon; this branch also includes our companion opt-inkling Triton attention-residual, MessageGate, and short-convolution fusions in halo/kernels/inkling2_*.py so 8,192-token two-stage training fits cleanly on 1x H200."
 limitations: "Evaluated on Python multi-file software repositories (5 to 9 turns, up to 6144 prompt tokens and 512 completion tokens at reasoning_effort=none); polyglot C++/Rust build graphs and >32k-token trajectories are not covered."
 extra: {model: "thinkingmachines/Inkling-2-Mini"}

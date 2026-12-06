@@ -17,6 +17,7 @@ N_TRAIN_PAIRS="${N_TRAIN_PAIRS:-120}"
 ANCHOR_FRACTION="${ANCHOR_FRACTION:-0.15}"
 BASE_MODEL="${BASE_MODEL:-thinkingmachines/Inkling-2-Mini}"
 HUB_BASE_MODEL="${HUB_BASE_MODEL:-thinkingmachines/Inkling-2-Mini}"
+FINETUNE_DATASET="${FINETUNE_DATASET:-xmattwest/pencil-whip-inkling2-dataset}"
 
 STAGE1_LORA_DIR="${STAGE1_LORA_DIR:-checkpoints/pencil_whip_loop-stage1-lora}"
 STAGE1_MERGED_DIR="${STAGE1_MERGED_DIR:-checkpoints/pencil_whip_loop-stage1-merged}"
@@ -48,6 +49,27 @@ for cand in 1 2 4 8; do
 done
 
 STAGE1_DATA="${STAGE1_DATA:-$DATA_DIR/stage1_self_distill.jsonl}"
+if [[ "${HF_HUB_OFFLINE:-0}" != "1" ]] && [[ ! -f "$STAGE1_DATA" || ! -f "$DATA_DIR/stage2_offline_grpo_wc_fused.jsonl" ]]; then
+  echo "[Pencil-Whip Loop] Downloading pre-scored dataset $FINETUNE_DATASET -> $DATA_DIR..."
+  "$PYTHON_BIN" - "$FINETUNE_DATASET" "$DATA_DIR" <<'PY' || true
+import os, pathlib, sys
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+repo_id, local_dir = sys.argv[1], sys.argv[2]
+try:
+    from huggingface_hub import snapshot_download
+    pathlib.Path(local_dir).mkdir(parents=True, exist_ok=True)
+    snapshot_download(
+        repo_id=repo_id,
+        repo_type="dataset",
+        local_dir=local_dir,
+        allow_patterns=["*.jsonl", "*.json", "README.md"],
+    )
+    print(f"[Pencil-Whip Loop] Synced {repo_id} into {local_dir}")
+except Exception as exc:
+    print(f"[Pencil-Whip Loop] Dataset download unavailable ({exc}); falling back to offline dataset_builder.")
+PY
+fi
+
 if [[ -f "$DATA_DIR/stage2_offline_grpo_wc_fused.jsonl" ]]; then
   STAGE2_DATA="${STAGE2_DATA:-$DATA_DIR/stage2_offline_grpo_wc_fused.jsonl}"
 else

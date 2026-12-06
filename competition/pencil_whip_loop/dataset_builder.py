@@ -284,10 +284,11 @@ def build_pencil_whip_loop_datasets(
     wc_audit_rows = 0
     with s2_path.open("w", encoding="utf-8") as f2, wc_unscored_path.open("w", encoding="utf-8") as fwc:
         for row in stage2_rows:
-            f2.write(json.dumps(row, ensure_ascii=True) + "\n")
-            if str(row.get("row_kind", "")).startswith("audit_"):
-                unscored = {k: v for k, v in row.items() if k != "rewards"}
-                unscored["deterministic_rewards"] = row["rewards"]
+            norm_row = normalize_offline_grpo_row(row)
+            f2.write(json.dumps(norm_row, ensure_ascii=True) + "\n")
+            if str(norm_row.get("row_kind", "")).startswith("audit_"):
+                unscored = {k: v for k, v in norm_row.items() if k != "rewards"}
+                unscored["deterministic_rewards"] = norm_row["rewards"]
                 fwc.write(json.dumps(unscored, ensure_ascii=True) + "\n")
                 wc_audit_rows += 1
 
@@ -303,6 +304,27 @@ def build_pencil_whip_loop_datasets(
         "anchor_share": round(actual_anchor_share, 4),
         "reasoning_effort": reasoning_effort,
         "rollout_mode": "onpolicy_plus_gold" if rollout_model else "deterministic_contrast",
+    }
+
+
+def normalize_offline_grpo_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Ensure uniform PyArrow struct keys across all Offline GRPO rows and completions (avoiding CastError)."""
+    return {
+        "prompt": [{"role": str(m["role"]), "content": str(m["content"])} for m in row["prompt"]],
+        "completions": [
+            [
+                {
+                    "role": str(m.get("role", "assistant")),
+                    "content": str(m.get("content") or ""),
+                }
+                for m in comp
+            ]
+            for comp in row["completions"]
+        ],
+        "rewards": [round(float(x), 4) for x in row["rewards"]],
+        "answer": str(row.get("answer") or ""),
+        "reasoning_effort": str(row.get("reasoning_effort") or "none"),
+        "row_kind": str(row.get("row_kind") or ""),
     }
 
 
@@ -323,7 +345,7 @@ def merge_whitecircle_rewards(
     with output_jsonl.open("w", encoding="utf-8") as fout:
         for d_row in det_rows:
             if str(d_row.get("row_kind", "")).startswith("anchor_"):
-                fout.write(json.dumps(d_row, ensure_ascii=True) + "\n")
+                fout.write(json.dumps(normalize_offline_grpo_row(d_row), ensure_ascii=True) + "\n")
                 written_total += 1
                 continue
             w_row = wc_by_prompt.get(json.dumps(d_row["prompt"], sort_keys=True))
@@ -335,7 +357,10 @@ def merge_whitecircle_rewards(
                 raise ValueError("Malformed White Circle scored row: completions and rewards differ in length")
             d_comps = d_row["completions"]
             d_rew = d_row["rewards"]
-            if len(d_comps) == len(w_comps):
+            w_det_saved = w_row.get("deterministic_rewards")
+            if isinstance(w_det_saved, list) and len(w_det_saved) == len(w_comps):
+                aligned_d_rew = [float(x) for x in w_det_saved]
+            elif len(d_comps) == len(w_comps):
                 aligned_d_rew = [float(x) for x in d_rew]
             else:
                 lookup = {_completion_key(c): float(r) for c, r in zip(d_comps, d_rew, strict=True)}
@@ -343,7 +368,7 @@ def merge_whitecircle_rewards(
             combined = [round(dr + wc_weight * float(wr), 4) for dr, wr in zip(aligned_d_rew, w_rew, strict=True)]
             clean_row = {k: v for k, v in w_row.items() if k != "deterministic_rewards"}
             clean_row["rewards"] = combined
-            fout.write(json.dumps(clean_row, ensure_ascii=True) + "\n")
+            fout.write(json.dumps(normalize_offline_grpo_row(clean_row), ensure_ascii=True) + "\n")
             audit_merged += 1
             written_total += 1
     if audit_merged == 0:
