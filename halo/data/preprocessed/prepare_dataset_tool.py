@@ -27,6 +27,7 @@ from halo.data.pipeline.native_bpe_pack import (
     preload_native_pipeline,
     reap_pending_native_compile,
 )
+from halo.data.pipeline.parquet_snappy import parquet_columns_hint
 from halo.data.pipeline.tekken_bpe import (
     fast_tokenizer_vocab_len,
     is_supported_tekken_header,
@@ -479,7 +480,11 @@ def run_dataset_preparation(args: PrepareDatasetArguments, config: Preprocessing
         else:
             staged = stage_remote_output(output_type, output_key, scratch, args)
         tokenizer_or_processor = load_vlm_processor(config) if config.is_vlm else load_tokenizer(config)
-        dataset = load_input_dataset(args)
+        no_extra = not any(getattr(config, k) for k in (*TEMPLATE_COLUMN_KNOBS, "images_field"))
+        with parquet_columns_hint(
+            (config.text_field,) if (config.mode == "text" and not config.is_vlm and no_extra) else None
+        ):
+            dataset = load_input_dataset(args)
         require_declared_columns(dataset, config, args.input)
         try:
             bake(dataset, tokenizer_or_processor, config, staged, scratch)

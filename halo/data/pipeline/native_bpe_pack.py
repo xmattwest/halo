@@ -153,14 +153,15 @@ HALO_EXPORT int halo_pack_bfd(const void *in_offsets, const void *in_vals, const
     out_meta[0] = total_bins; out_meta[1] = total_toks; out_meta[2] = total_items; out_meta[3] = vlarge; return 0; }
 """
 
-BFD_C_UNITS: tuple[tuple[str, str, str], ...] = (("bfd_pack", _C_PACK_BFD, "-O1"),)
+BFD_C_UNITS: tuple[tuple[str, str, str], ...] = (("bfd_pack", _C_PACK_BFD, "-O2"),)
 
 
 def preload_native_pipeline(*, include_bfd: bool) -> None:
-    """Start parallel cold C99 compile + link into a single shared library inside the measured clock."""
-    units = (*PARQUET_C_UNITS, *TEKKEN_C_UNITS, *(BFD_C_UNITS if include_bfd else ()))
-    syms = ("halo_read_parquet_strings", "halo_encode_tekken", *(("halo_pack_bfd",) if include_bfd else ()))
-    start_async_c_compile(units, syms, key="all")
+    """Start split async C99 compiles: 1-TU direct halo_pq.so overlapped with parallel halo_bpe.so."""
+    start_async_c_compile(PARQUET_C_UNITS, ("halo_read_parquet_strings",), key="pq", include_rt=False)
+    bpe_units = (*TEKKEN_C_UNITS, *(BFD_C_UNITS if include_bfd else ()))
+    bpe_syms = ("halo_encode_tekken", *(("halo_pack_bfd",) if include_bfd else ()))
+    start_async_c_compile(bpe_units, bpe_syms, key="bpe")
 
 
 def finish_pending_native_compile() -> None:
@@ -182,9 +183,10 @@ def reap_pending_native_compile[FnT: Callable[..., Any]](fn: FnT) -> FnT:
 
 
 def load_native_lib(*, include_bfd: bool = True) -> ctypes.CDLL | None:
-    """Synchronously compile and load the native C99 pipeline library."""
-    units = (*PARQUET_C_UNITS, *TEKKEN_C_UNITS, *(BFD_C_UNITS if include_bfd else ()))
-    return load_compiled_c_lib(units, "halo_pack_bfd" if include_bfd else "halo_encode_tekken", key="all")
+    """Synchronously compile and load the split native C99 pipeline libraries."""
+    load_compiled_c_lib(PARQUET_C_UNITS, "halo_read_parquet_strings", key="pq", include_rt=False)
+    bpe_units = (*TEKKEN_C_UNITS, *(BFD_C_UNITS if include_bfd else ()))
+    return load_compiled_c_lib(bpe_units, "halo_pack_bfd" if include_bfd else "halo_encode_tekken", key="bpe")
 
 
 def _extract_flat_int_list_column(col: pa.ChunkedArray) -> tuple[pa.Array, pa.Array, int, bool] | None:

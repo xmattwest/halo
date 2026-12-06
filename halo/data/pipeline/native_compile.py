@@ -41,8 +41,8 @@ typedef signed char v16i8_u __attribute__((vector_size(16), aligned(1)));
 typedef char v32qi __attribute__((vector_size(32)));
 typedef char v32qi_u __attribute__((vector_size(32), aligned(1)));
 typedef unsigned short v16u16 __attribute__((vector_size(32)));
-HALO_INLINE v16i8 halo_splat16i(int8_t c) { v16i8 v; memset(&v, (uint8_t)c, 16); return v; }
-HALO_INLINE v32qi halo_splat32c(char c) { v32qi v; memset(&v, (uint8_t)c, 32); return v; }
+HALO_INLINE v16i8 halo_splat16i(int8_t c) { return (v16i8){c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c}; }
+HALO_INLINE v32qi halo_splat32c(char c) { return (v32qi){c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c,c}; }
 #endif
 enum { F_U = 1u, F_W = 2u, F_N = 4u, F_WS = 8u, F_CRLF = 16u, F_P = 32u, F_Q = 64u, F_CRLF_SLASH = 128u };
 extern uint8_t g_uflags[0x110000]; extern int g_uflags_ready;
@@ -90,7 +90,7 @@ HALO_INLINE uint32_t merge_lookup(const TekkenBPE *bpe, int32_t a, int32_t b, in
     for (uint32_t idx = (uint32_t)hash_pair64(pair) & bpe->merge_mask;; idx = (idx + 1u) & bpe->merge_mask) {
         const MergeSlot *m = &bpe->merge_ht[idx]; if (m->rank_plus1 == 0u) return UINT32_MAX;
         if (m->pair == pair) { *out_new_id = m->new_id; return m->rank_plus1 - 1u; } } }
-enum { L1_WCACHE_SLOTS = 4096u, L1_WCACHE_MAX_B = 14u, L1_WCACHE_MAX_IDS = 3u, L2_WCACHE_SETS = 512u, L2_WCACHE_MAX_B = 28u, L2_WCACHE_MAX_IDS = 7u };
+enum { L1_WCACHE_SLOTS = 8192u, L1_WCACHE_MAX_B = 14u, L1_WCACHE_MAX_IDS = 3u, L2_WCACHE_SETS = 512u, L2_WCACHE_MAX_B = 28u, L2_WCACHE_MAX_IDS = 7u };
 typedef struct { uint32_t hash32; uint8_t byte_len, n_ids, bytes[L1_WCACHE_MAX_B]; int32_t ids[L1_WCACHE_MAX_IDS]; } WordCacheL1Slot;
 typedef struct { uint32_t hash32; uint16_t byte_len, n_ids; uint8_t bytes[L2_WCACHE_MAX_B]; int32_t ids[L2_WCACHE_MAX_IDS]; } WordCacheL2Slot;
 typedef struct { int32_t id, prev, next; uint32_t ver, rank; int32_t new_id; } BpeSym;
@@ -98,8 +98,6 @@ typedef struct { uint64_t key; int32_t right_pos, new_id; uint32_t left_ver, rig
 typedef struct { int32_t *ids; size_t used, cap, cp_cap, sym_cap; uint8_t *flags_buf; uint32_t *boff_buf;
     BpeSym *syms; HeapNode *heap; WordCacheL1Slot *wcache_l1; WordCacheL2Slot *wcache_l2; } ThreadScratch;
 typedef struct { int32_t **slice_vals; int32_t n_slices, kept_rows; const int32_t **doc_ptrs; uint32_t *doc_lens; int64_t total_tokens; } TokenSlabs;
-typedef struct { const uint8_t *comp_ptr; int32_t comp_size, uncomp_size, num_values, row_start, encoding; uint32_t plain_skip, *dict_idx; size_t str_bytes, dst_byte_off; } DataPageTask;
-typedef struct { DataPageTask *pages; int32_t num_pages, next_page, *offs32; int64_t *offs64; int err_flag, is_snappy, is_large; const uint8_t **dict_ptrs; const uint32_t *dict_lens; uint8_t *out_data; } ParquetJob;
 HALO_INLINE int halo_bytes_eq(const uint8_t *a, const uint8_t *b, uint32_t len) {
     if (__builtin_expect(len <= 8u, 1)) {
         if (len >= 4u) { uint32_t a0, b0, a1, b1; memcpy(&a0, a, 4); memcpy(&b0, b, 4); memcpy(&a1, a + len - 4u, 4); memcpy(&b1, b + len - 4u, 4); return ((a0 ^ b0) | (a1 ^ b1)) == 0u; }
@@ -117,30 +115,12 @@ HALO_INLINE void halo_store_wcache(WordCacheL1Slot *l1, WordCacheL2Slot *l2_set,
     if (l2_set && n <= L2_WCACHE_MAX_IDS) { WordCacheL2Slot *s = &l2_set[(h32 >> 21) & 1u];
         s->hash32 = h32; s->byte_len = (uint16_t)len; s->n_ids = (uint16_t)n;
         memcpy(s->bytes, bytes, len); memcpy(s->ids, ids, (size_t)n * sizeof(int32_t)); } }
-int halo_snappy_decompress_lim(const uint8_t *src, size_t src_len, uint8_t *dst, size_t max_out, int exact_full, size_t *out_got);
-void *halo_parquet_decode_worker(void *arg);
 int halo_parse_json_utf8_str(const uint8_t **pp, const uint8_t *end, uint8_t *dst, uint32_t dst_cap, uint32_t *out_len);
 int halo_bytelevel_utf8_to_raw(const TekkenBPE *bpe, const uint8_t *utf8, uint32_t ulen, uint8_t *raw, uint32_t *rlen);
 void halo_free_tekken_bpe(TekkenBPE *bpe);
 TekkenBPE *halo_load_tekken_vocab_prefix(const uint8_t *map, size_t file_size, int ignore_merges, const uint8_t *added_blob, int32_t added_count, const uint8_t **out_merges_body);
-void halo_encode_bpe_miss(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *bytes, uint32_t len, uint32_t h32, WordCacheL1Slot *l1, WordCacheL2Slot *l2_set);
 static const uint8_t __attribute__((unused)) k_ascii_flags[128] = { 96,96,96,96,96,96,96,96,96,40,152,40,40,152,96,96,96,96,96,96,96,96,96,96,96,96,96,96,96,96,96,96,40,96,96,96,96,96,96,96,96,96,96,96,96,96,96,224,4,4,4,4,4,4,4,4,4,4,96,96,96,96,96,96,
     96,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,96,96,96,96,96,96,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,96,96,96,96,96 };
-HALO_INLINE void encode_piece_fast(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *bytes, uint32_t len) {
-    if (len <= 2u) { if (len == 1u) { sc->ids[sc->used++] = bpe->byte_id[bytes[0]]; return; }
-        if (len == 2u && ((bytes[0] | bytes[1]) & 0x80u) == 0u) { int32_t m = bpe->ascii_pair_id[((uint32_t)bytes[0] << 7) | bytes[1]];
-            if (m >= 0) sc->ids[sc->used++] = m; else { sc->ids[sc->used++] = bpe->byte_id[bytes[0]]; sc->ids[sc->used++] = bpe->byte_id[bytes[1]]; } return; }
-        if (len == 0u) return; }
-    uint32_t h32 = halo_hash_bytes(bytes, len); WordCacheL1Slot *l1 = (len <= L1_WCACHE_MAX_B) ? &sc->wcache_l1[h32 & (L1_WCACHE_SLOTS - 1u)] : NULL;
-    if (l1 && l1->hash32 == h32 && l1->byte_len == len && halo_bytes_eq(l1->bytes, bytes, len)) {
-        memcpy(sc->ids + sc->used, l1->ids, 3u * sizeof(int32_t)); sc->used += l1->n_ids; return; }
-    WordCacheL2Slot *l2_set = (len <= L2_WCACHE_MAX_B) ? &sc->wcache_l2[((h32 >> 12) & (L2_WCACHE_SETS - 1u)) * 2u] : NULL;
-    if (l2_set) for (int w = 0; w < 2; w++) { const WordCacheL2Slot *s = &l2_set[w];
-        if (s->hash32 == h32 && s->byte_len == len && halo_bytes_eq(s->bytes, bytes, len)) {
-            memcpy(sc->ids + sc->used, s->ids, (size_t)s->n_ids * sizeof(int32_t)); sc->used += s->n_ids; return; } }
-    halo_encode_bpe_miss(bpe, sc, bytes, len, h32, l1, l2_set); }
-void halo_pretokenize_ascii_segment(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *seg, uint32_t seg_len);
-void halo_dispatch_mixed_segment(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *seg, uint32_t len);
 void halo_encode_full_document(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *txt, uint32_t len, int append_eos, int32_t eos_id, int truncate_len);
 HALO_EXPORT void halo_free_token_slabs(void *slabs_ptr);
 #endif
@@ -236,32 +216,42 @@ def _wait_proc(proc: subprocess.Popen[bytes], job: dict[str, Any]) -> int:
 
 def _run_compile_worker(job: dict[str, Any], cc: str, all_u: Sequence[tuple[str, str, str]]) -> None:
     bdir, cflags, lflags, so = job["bdir"], job["cflags"], job["lflags"], job["so"]
-    max_j = max(1, min(len(all_u), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 4))
-    run, objs = [], []
-    for stem, src, opt in all_u:
-        cp, op = bdir / f"{stem}.c", bdir / f"{stem}.o"
-        cp.write_text(src, encoding="utf-8")
-        objs.append(str(op))
-        while len(run) >= max_j:
-            _wait_proc(run.pop(0), job)
-        with _proc_lock:
-            if job["aborted"]:
-                break
-            p = subprocess.Popen(
-                [cc, opt, *cflags, f"-I{bdir}", "-c", str(cp), "-o", str(op)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-            )
-            job["procs"].append(p)
-            run.append(p)
-    for done in run:
-        _wait_proc(done, job)
     lsets = (lflags, ["-pthread", "-shared"]) if any(f.startswith("-fuse-ld=") for f in lflags) else (lflags,)
+    direct = len(all_u) == 1
+    if direct:
+        stem, src, opt = all_u[0]
+        cp = bdir / f"{stem}.c"
+        cp.write_text(src, encoding="utf-8")
+        link_head, link_inputs = [cc, opt, *cflags, f"-I{bdir}"], [str(cp)]
+    else:
+        max_j = max(1, min(len(all_u), len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 4))
+        run, objs = [], []
+        for stem, src, opt in all_u:
+            cp, op = bdir / f"{stem}.c", bdir / f"{stem}.o"
+            cp.write_text(src, encoding="utf-8")
+            objs.append(str(op))
+            while len(run) >= max_j:
+                _wait_proc(run.pop(0), job)
+            with _proc_lock:
+                if job["aborted"]:
+                    break
+                p = subprocess.Popen(
+                    [cc, opt, *cflags, f"-I{bdir}", "-c", str(cp), "-o", str(op)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                )
+                job["procs"].append(p)
+                run.append(p)
+        for done in run:
+            _wait_proc(done, job)
+        link_head, link_inputs = [cc], objs
     for lf in lsets if (not job["failed"] and not job["aborted"]) else ():
         with _proc_lock:
             if job["aborted"]:
                 break
-            lp = subprocess.Popen([cc, *lf, *objs, "-o", str(so)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            lp = subprocess.Popen(
+                [*link_head, *lf, *link_inputs, "-o", str(so)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
+            )
             job["procs"].append(lp)
         _, lerr = lp.communicate()
         if lp.returncode == 0:
@@ -271,14 +261,17 @@ def _run_compile_worker(job: dict[str, Any], cc: str, all_u: Sequence[tuple[str,
     job["done_t"] = time.perf_counter()
 
 
-def _spawn_compile_job(units: Sequence[tuple[str, str, str]], key: str) -> dict[str, Any] | None:
+def _spawn_compile_job(
+    units: Sequence[tuple[str, str, str]], key: str, *, include_rt: bool = True
+) -> dict[str, Any] | None:
     if not (cc := shutil.which("gcc") or shutil.which("cc")):
         _compile_state["disabled"] = True
         return None
     t0, bdir = time.perf_counter(), Path(tempfile.mkdtemp(prefix=f"halo-{key}-"))
-    (bdir / "halo_native.h").write_text(C_NATIVE_HEADER, encoding="utf-8")
+    if include_rt:
+        (bdir / "halo_native.h").write_text(C_NATIVE_HEADER, encoding="utf-8")
     cflags, lflags = _cpu_compile_flags()
-    all_u = (("rt_init", _C_RUNTIME_UNIT, "-O1"), *units)
+    all_u = (("rt_init", _C_RUNTIME_UNIT, "-O1"), *units) if include_rt else tuple(units)
     job = {"key": key, "bdir": bdir, "so": bdir / f"halo_{key}.so", "cflags": cflags, "lflags": lflags, "procs": []}
     job.update(failed="", aborted=False, t0=t0, done_t=t0, n_units=len(all_u))
     job["thread"] = thr = threading.Thread(target=_run_compile_worker, args=(job, cc, all_u), daemon=True)
@@ -314,13 +307,15 @@ def _finish_compile_job(job: dict[str, Any]) -> ctypes.CDLL | None:
     return lib
 
 
-def start_async_c_compile(units: Sequence[tuple[str, str, str]], syms: Sequence[str], *, key: str = "all") -> None:
+def start_async_c_compile(
+    units: Sequence[tuple[str, str, str]], syms: Sequence[str], *, key: str = "all", include_rt: bool = True
+) -> None:
     """Start background parallel C99 compile + link when no loaded library or pending job covers ``syms``."""
     pending: dict[str, dict[str, Any]] = _compile_state.setdefault("pending", {})
     libs: list[ctypes.CDLL] = _compile_state.get("libs", [])
     if _compile_state.get("disabled") or key in pending or all(any(hasattr(lb, s) for lb in libs) for s in syms):
         return
-    if (job := _spawn_compile_job(units, key)) is not None:
+    if (job := _spawn_compile_job(units, key, include_rt=include_rt)) is not None:
         pending[key] = job
 
 
@@ -340,17 +335,22 @@ def has_loaded_c_lib(required_symbol: str) -> bool:
     return _find_sym(required_symbol) is not None
 
 
-def load_compiled_c_lib(units: Sequence[tuple[str, str, str]], sym: str, *, key: str = "all") -> ctypes.CDLL | None:
-    """Return a loaded C99 library exporting ``sym``, joining any preloaded ``all`` or ``key`` build first."""
+def load_compiled_c_lib(
+    units: Sequence[tuple[str, str, str]], sym: str, *, key: str = "all", include_rt: bool = True
+) -> ctypes.CDLL | None:
+    """Return a loaded C99 library exporting ``sym``, joining any matching pending build first."""
     if _compile_state.get("disabled"):
         return None
     if (hit := _find_sym(sym)) is not None:
         return hit
     pending = _compile_state.get("pending") or {}
-    for cand in ("all", key) if key != "all" else ("all",):
+    cands = (key, "bpe", "all") if key == "bfd" else ((key, "all") if key != "all" else ("all",))
+    for cand in cands:
         if (job := pending.pop(cand, None)) is not None and _finish_compile_job(job) and (hit := _find_sym(sym)):
             return hit
-    if (job := _spawn_compile_job(units, key)) is None or (lib := _finish_compile_job(job)) is None:
+    if (job := _spawn_compile_job(units, key, include_rt=include_rt)) is None or (
+        lib := _finish_compile_job(job)
+    ) is None:
         _compile_state["disabled"] = True
         return None
     return lib if hasattr(lib, sym) else None

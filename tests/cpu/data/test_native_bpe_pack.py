@@ -6,12 +6,13 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from datasets import Dataset, load_from_disk
 from tokenizers import Regex, Tokenizer, decoders, models, pre_tokenizers, trainers
 from transformers import AutoTokenizer, PreTrainedTokenizerFast
 from trl.data_utils import _pack_bfd
 
 from halo.data.pipeline.native_bpe_pack import load_native_lib, pack_bfd_slabs_fast, pack_bfd_table_fast
-from halo.data.pipeline.parquet_snappy import read_local_parquet_table_fast
+from halo.data.pipeline.parquet_snappy import parquet_columns_hint, read_local_parquet_table_fast
 from halo.data.pipeline.tekken_bpe import (
     TEKKEN_REGEX,
     encode_tekken_column_to_arrow,
@@ -19,6 +20,7 @@ from halo.data.pipeline.tekken_bpe import (
 )
 from halo.data.preprocessed import prepare_dataset_tool
 from halo.data.preprocessed.metadata import PreprocessingConfig
+from halo.data.preprocessed.preparation import _save_splits_arrow_ipc
 
 _CORPUS = [
     "Hello, World! 1234567890",
@@ -73,6 +75,11 @@ def test_native_parquet_reader_matches_pyarrow(tmp_path, use_dictionary, compres
     actual = read_local_parquet_table_fast(str(pq_path), num_threads=4)
     assert actual.column_names == expected.column_names
     assert actual.to_pydict() == expected.to_pydict()
+
+    with parquet_columns_hint(("text",)):
+        pruned = read_local_parquet_table_fast(str(pq_path), num_threads=4)
+    assert pruned.column_names == ["text"]
+    assert pruned.to_pydict() == {"text": rows}
 
 
 @pytest.mark.parametrize("ignore_merges", [False, True])
@@ -196,6 +203,23 @@ def test_lazy_local_tokenizer_defers_pretrained_load(tmp_path, monkeypatch):
     encoded = tok("Hello, World!", add_special_tokens=False)["input_ids"]
     assert len(calls) == 1
     assert len(encoded) > 0
+
+
+def test_direct_arrow_ipc_save_roundtrips_with_load_from_disk(tmp_path):
+    tbl = pa.table(
+        {
+            "input_ids": pa.array([[1, 2, 3], [4, 5]], type=pa.list_(pa.int32())),
+            "seq_lengths": pa.array([[3], [2]], type=pa.list_(pa.int32())),
+        }
+    )
+    ds = Dataset(tbl, fingerprint="deadbeef01234567")
+    out_dir = tmp_path / "ipc_out"
+    out_dir.mkdir()
+    assert _save_splits_arrow_ipc({"train": ds}, str(out_dir)) is True
+    loaded = load_from_disk(str(out_dir))
+    assert list(loaded.keys()) == ["train"]
+    assert loaded["train"].column_names == ["input_ids", "seq_lengths"]
+    assert loaded["train"][:] == {"input_ids": [[1, 2, 3], [4, 5]], "seq_lengths": [[3], [2]]}
 
 
 if __name__ == "__main__":
