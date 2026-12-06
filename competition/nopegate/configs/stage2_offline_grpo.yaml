@@ -37,7 +37,7 @@ learning_rate: 1.5e-05
 weight_decay: 0.01
 lr_scheduler_type: cosine
 warmup_steps: 2
-max_prompt_length: 4096
+max_prompt_length: 4608
 max_completion_length: 512
 
 # --- Output & Logging ---

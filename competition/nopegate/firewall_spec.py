@@ -62,8 +62,8 @@ _RULE_ANCHOR_SUFFIX: dict[str, str] = {
 
 
 def estimate_tokens(text: str) -> int:
-    """Fast CPU token-count estimator calibrated for Muse-Glimmer BPE (~3.8 chars/tok)."""
-    return max(1, int(round(len(text) / 3.8)))
+    """CPU token-count estimator calibrated empirically to Muse-Glimmer BPE on SQL/JSON logs (~2.45 chars/tok)."""
+    return max(1, int(round(len(text) / 2.45)))
 
 
 @dataclass(frozen=True)

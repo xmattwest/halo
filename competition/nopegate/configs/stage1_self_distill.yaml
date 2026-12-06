@@ -44,7 +44,7 @@ learning_rate: 8.0e-05
 weight_decay: 0.01
 lr_scheduler_type: cosine
 warmup_steps: 4
-max_length: 4608
+max_length: 5120
 
 # --- Output & Logging ---
 output_dir: checkpoints/nopegate-stage1-self-distill
