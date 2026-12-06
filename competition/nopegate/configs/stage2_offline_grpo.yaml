@@ -50,7 +50,7 @@ save_only_model: true
 logging_steps: 1
 logging_first_step: true
 report_to: none
-num_eval_examples: 0
+num_eval_examples: 2
 dataloader_num_workers: 2
 remove_unused_columns: false
 dataloader_drop_last: false
