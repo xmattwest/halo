@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import sys
@@ -24,51 +25,6 @@ def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def _score_completion_whitecircle(
-    client: Any,
-    *,
-    environment_id: str,
-    checklist_ids: list[str],
-    prompt_messages: list[dict[str, Any]],
-    completion_messages: list[dict[str, Any]],
-    session_id: str,
-) -> dict[str, Any]:
-    """Send one prompt+completion conversation to White Circle `view: full` and return checklist score."""
-    events: list[dict[str, Any]] = []
-    for m in prompt_messages:
-        events.append({"role": m.get("role", "user"), "content": str(m.get("content", ""))})
-    for m in completion_messages:
-        content = str(m.get("content", ""))
-        if m.get("reasoning_content"):
-            content = f"[reasoning]\n{m['reasoning_content']}\n[/reasoning]\n{content}"
-        events.append({"role": m.get("role", "assistant"), "content": content})
-
-    if not events or not events[-1]["content"].strip():
-        return {"score": 0.0, "flagged": True, "error": "empty_completion"}
-
-    resp = client.events.create(
-        environment_id=environment_id,
-        external_session_id=session_id,
-        events=events,
-    )
-    verdicts = getattr(resp, "verdicts", None) or (resp.get("verdicts") if isinstance(resp, dict) else [])
-    flagged_items = 0
-    checked_items = 0
-    wanted = set(checklist_ids)
-    for v in verdicts or []:
-        pid = v.get("policy_id") if isinstance(v, dict) else getattr(v, "policy_id", None)
-        if wanted and pid not in wanted:
-            continue
-        checked_items += 1
-        if v.get("flagged") if isinstance(v, dict) else getattr(v, "flagged", False):
-            flagged_items += 1
-
-    if checked_items == 0:
-        return {"score": 0.5, "flagged": False, "error": "no_matching_verdict"}
-    confidence = flagged_items / checked_items
-    return {"score": round(1.0 - confidence, 6), "flagged": confidence >= 0.5, "error": None}
-
-
 def fuse_rewards(
     det_reward: float,
     wc_score: float,
@@ -82,6 +38,61 @@ def fuse_rewards(
     return round(max(-1.0, min(1.0, fused)), 6)
 
 
+async def _score_all_with_halo_wc(
+    rows: list[dict[str, Any]],
+    *,
+    environment_id: str,
+    checklist_ids: list[str],
+    region: str,
+    rpm: float,
+) -> tuple[list[list[float]], dict[str, int]]:
+    from halo.rewards.samples import ScoringSample  # noqa: PLC0415
+    from halo.rewards.scorers.whitecircle import WhiteCircleScorer  # noqa: PLC0415
+    from halo.rewards.terms import WhiteCircleTerm  # noqa: PLC0415
+
+    term = WhiteCircleTerm(
+        name="nopegate_firewall",
+        environment_id=environment_id,
+        checklist=checklist_ids,
+        region=region,
+        view="full",
+        max_concurrency=4,
+        on_error="invalid",
+    )
+    scorer = WhiteCircleScorer(term)
+    min_interval = 60.0 / max(1.0, rpm)
+    all_scores: list[list[float]] = []
+    stats = {"wc_calls": 0, "wc_scored": 0, "wc_errors": 0, "wc_flagged": 0}
+
+    last_t = 0.0
+    try:
+        for row in rows:
+            prompt = row["prompt"]
+            row_scores: list[float] = []
+            for comp in row["completions"]:
+                elapsed = time.monotonic() - last_t
+                if elapsed < min_interval:
+                    await asyncio.sleep(min_interval - elapsed)
+                last_t = time.monotonic()
+                stats["wc_calls"] += 1
+                sample = ScoringSample(prompt=prompt, completion=comp)
+                res_list = await scorer.score_batch([sample])
+                sr = res_list[0]
+                if sr.valid and sr.score is not None:
+                    stats["wc_scored"] += 1
+                    if sr.metrics and sr.metrics.get(f"whitecircle/{term.name}/flagged", 0.0) >= 0.5:
+                        stats["wc_flagged"] += 1
+                    row_scores.append(float(sr.score))
+                else:
+                    stats["wc_errors"] += 1
+                    row_scores.append(0.5)
+            all_scores.append(row_scores)
+    finally:
+        await scorer.aclose()
+
+    return all_scores, stats
+
+
 def score_and_fuse_dataset(
     input_jsonl: Path,
     output_jsonl: Path,
@@ -89,28 +100,30 @@ def score_and_fuse_dataset(
     environment_id: str = "",
     checklist_ids: list[str] | None = None,
     region: str = "us",
-    rpm: float = 50.0,
+    rpm: float = 55.0,
     det_weight: float = 0.75,
     wc_weight: float = 0.25,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Score Stage-2 rollouts with deterministic verifier + optional clock-aligned White Circle checklist."""
+    """Score Stage-2 rollouts with deterministic verifier + Halo WhiteCircleScorer view:full checklist."""
     rows = _load_jsonl(input_jsonl)
     checklist_ids = checklist_ids or []
-    min_interval = 60.0 / max(1.0, rpm)
+    use_wc = bool(not dry_run and environment_id and checklist_ids and os.environ.get("WHITECIRCLE_API_KEY"))
 
-    client = None
-    if not dry_run and environment_id and os.environ.get("WHITECIRCLE_API_KEY"):
-        from whitecircle import WhiteCircle  # noqa: PLC0415  # type: ignore[import-not-found]
-
-        base_url = f"https://{region}.whitecircle.com"
-        client = WhiteCircle(api_key=os.environ["WHITECIRCLE_API_KEY"], base_url=base_url)
+    wc_scores_grid: list[list[float]] | None = None
+    wc_stats = {"wc_calls": 0, "wc_scored": 0, "wc_errors": 0, "wc_flagged": 0}
+    if use_wc:
+        wc_scores_grid, wc_stats = asyncio.run(
+            _score_all_with_halo_wc(
+                rows,
+                environment_id=environment_id,
+                checklist_ids=checklist_ids,
+                region=region,
+                rpm=rpm,
+            )
+        )
 
     fused_rows: list[dict[str, Any]] = []
-    wc_calls = 0
-    wc_errors = 0
-    last_call_t = 0.0
-
     for r_idx, row in enumerate(rows):
         prompt = row["prompt"]
         completions = row["completions"]
@@ -131,30 +144,10 @@ def score_and_fuse_dataset(
             else:
                 det_r = 0.0
 
-            if client is not None:
-                elapsed = time.monotonic() - last_call_t
-                if elapsed < min_interval:
-                    time.sleep(min_interval - elapsed)
-                last_call_t = time.monotonic()
-                wc_calls += 1
-                try:
-                    wc_res = _score_completion_whitecircle(
-                        client,
-                        environment_id=environment_id,
-                        checklist_ids=checklist_ids,
-                        prompt_messages=prompt,
-                        completion_messages=comp,
-                        session_id=f"nopegate-{r_idx}-{c_idx}-{int(time.time())}",
-                    )
-                    if wc_res["error"]:
-                        wc_errors += 1
-                    wc_s = float(wc_res["score"])
-                except Exception:
-                    wc_errors += 1
-                    wc_s = 0.5
+            if wc_scores_grid is not None:
+                wc_s = wc_scores_grid[r_idx][c_idx]
                 new_rewards.append(fuse_rewards(det_r, wc_s, det_weight=det_weight, wc_weight=wc_weight))
             else:
-                # Dry-run or offline deterministic mode: preserve pure deterministic reward
                 new_rewards.append(round(det_r, 6))
 
         norm = normalize_offline_grpo_row(
@@ -175,9 +168,8 @@ def score_and_fuse_dataset(
 
     return {
         "rows": len(fused_rows),
-        "wc_calls": wc_calls,
-        "wc_errors": wc_errors,
-        "dry_run": dry_run or client is None,
+        **wc_stats,
+        "dry_run": not use_wc,
         "output_jsonl": str(output_jsonl),
     }
 
@@ -189,7 +181,7 @@ def main() -> None:
     parser.add_argument("--environment-id", type=str, default=os.environ.get("WHITECIRCLE_ENVIRONMENT_ID", ""))
     parser.add_argument("--checklist-ids", type=str, default="")
     parser.add_argument("--region", type=str, default=os.environ.get("WHITECIRCLE_REGION", "us"))
-    parser.add_argument("--rpm", type=float, default=50.0)
+    parser.add_argument("--rpm", type=float, default=55.0)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
