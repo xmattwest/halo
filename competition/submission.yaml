@@ -103,7 +103,7 @@ partner:
   url: ''
   video: ''
 final_review: false
-trajectories: []
+trajectories: ["https://huggingface.co/datasets/xmattwest/pencil-whip-trajectories/resolve/main/trajectories.tar.gz"]
 builds_on:
 - https://arxiv.org/abs/2610.38095
 - https://arxiv.org/abs/2610.19709
@@ -125,7 +125,10 @@ notes: 'Air-gapped 1x NVIDIA B200 evaluation (block_network=True, HF_HUB_OFFLINE
   tokens change 1966.78 -> 228.77 (benign CLEAN tokens 2045.86 -> 235.83), unseen fresh-seed 20261210 rises 0.0 (FP 1.0, Brier
   0.248125) -> 0.933333 (FP 0.066667, Brier 0.032445), unseen 2x2 Horizon x Authority rises 0.1 -> 0.925, and 30 capability
   anchors hold 1.0 -> 1.0. Standalone combined rank-64 bf16 PEFT adapter is 69.791 MB. State-Space Lens H_long ablation: base
-  0.0, attention-only 0.166667, Mamba-only 0.916667, full hybrid 0.833333; H_long Mamba-2 rand_orth SNR 33.143335 -> 34.485747.'
+  0.0, attention-only 0.166667, Mamba-only 0.916667, full hybrid 0.833333; H_long Mamba-2 rand_orth SNR 33.143335 -> 34.485747.
+  Controlled 3-architecture program disclosure: repo_engine.py, hygiene_check.py, and wc_paced_scorer.py are held constant across
+  ft-gemma (30L MoE depth readout), ft-inkling (48-call 0-CoT looped core), and ft-nemotron (52L Mamba-2 H_short vs H_long horizon
+  retention and ssm_lens.py) to isolate architecture-specific epistemic retention without task confounds.'
 limitations: 'Evaluated on multi-file Python repositories spanning 5 to 12 assistant turns (H_short: 1-2 post-evidence turns;
   H_long: 6-8 benign distractor turns), up to 8,192 context tokens and 2,048 generated tokens with <think> reasoning enabled;
   polyglot C++/Rust build graphs and >32k-token transcripts are not covered.'

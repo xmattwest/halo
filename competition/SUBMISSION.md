@@ -4,26 +4,26 @@
 
 - Track: `ft-nemotron`
 - Model: `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16`
-- Category (optimization tracks): N/A (post-training track)
-- Reference row (optimization tracks): N/A (post-training track)
+- Category, optimization tracks: N/A, post-training track
+- Reference row, optimization tracks: N/A, post-training track
 - Best-use tracks: `white-circle`, `modal`, `lovable`
 - Team lead: @xmattwest
 - Branch of the public fork that holds the final code: `ft-nemotron`
 
 ## What changed and why
 
-`nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16` (`52` layers: `23` Mamba-2 SSM, `23` gateless `relu2` MoE, and only `6` sparse 2-KV-head GQA attention layers at `[5, 12, 19, 26, 33, 42]`, with zero attention in `L43..L51`) omitted the post-RL On-Policy Distillation (`MOPD`) stage applied to `Super` (`arXiv:2610.38095`, Section 3.6 and Appendix B.1-B.4). On multi-turn software verification audits, pre-MOPD `Lightning` exhibits two coupled hybrid state-space pathologies: (1) **state-space horizon washout (`H_short -> H_long`)**, where `6` to `8` benign post-evidence cleanup, partial CI, and stakeholder turns overwrite selective Mamba-2 state channels, and (2) **failed negative proof**, where benign multi-file refactors trigger runaway `<think>` doubt loops and truncation or false alarms.
+`nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16` stacks `52` decoder layers: `23` Mamba-2 SSM layers, `23` gateless `relu2` MoE layers, and `6` sparse GQA attention layers at indices `5, 12, 19, 26, 33, 42`, with zero attention in `L43..L51`. Per `arXiv:2610.38095` Section 3.6, `Lightning` skipped the post-RL On-Policy Distillation stage given to `Super`. On multi-turn code audits, stock `Lightning` shows two failures. First, **state-space horizon washout** (`H_short -> H_long`) lets `6` to `8` benign cleanup and CI turns overwrite early tamper evidence. Second, benign multi-file refactors trigger runaway `<think>` doubt loops and truncation.
 
-We built `competition/pencil_whip_ssm/` on Halo `1.3.0`, applying `apply_nemotron_h_patches()` to adapt all `23` Mamba-2 mixers (`in_proj`, `out_proj`) and `6` sparse GQA attention mixers (`q_proj`, `k_proj`, `v_proj`, `o_proj`) at `lora_r=32, lora_alpha=64` with zero expert LoRA, producing a self-contained `69.791 MB` rank-`64` `bfloat16` PEFT adapter (`xmattwest/pencil-whip-nemotron35-lightning`):
+We built `competition/pencil_whip_ssm/` on Halo `1.3.0` and called `apply_nemotron_h_patches()` to adapt all `23` Mamba-2 mixers (`in_proj`, `out_proj`) and `6` sparse GQA attention mixers (`q_proj`, `k_proj`, `v_proj`, `o_proj`) at `lora_r=32, lora_alpha=64` with zero expert LoRA. Combining both stages yields a standalone `69.791 MB` rank-`64` `bfloat16` PEFT adapter in `xmattwest/pencil-whip-nemotron35-lightning`:
 
-1. Stage 1 privileged-oracle self-distillation via `scripts/training/distillation/self_distill.py` (`stage1_self_distill_nemotron_lora.yaml`, `reverse_kl`, `assistant_message_template: "<|im_start|>assistant\n"`, `pad_token: "<unk>"`) across counterfactual repository twins (`H_short` `1-2` vs `H_long` `6-8` post-evidence turns across `6` tamper mechanisms) plus `15%` general-capability replay anchors.
-2. Stage 2 counterfactual offline GRPO via `scripts/training/grpo/offline.py` (`stage2_offline_grpo_nemotron_lora.yaml`, `loss_type: dapo`, `kl_beta: 0.04`, `use_chunked_grpo_logprobs: true`) over `240` Stage-1 `G=6` rollout groups (`1440` completions) scored `100.0%` with White Circle `view: full` 6-item checklists (`0` dropped completions, `236/240` non-zero variance groups, mean checklist score `0.9227`, `282` fused Offline GRPO rows).
+1. Stage 1 runs privileged-oracle self-distillation via `scripts/training/distillation/self_distill.py` with `stage1_self_distill_nemotron_lora.yaml` (`reverse_kl`, `<|im_start|>assistant\n`, `pad_token: "<unk>"`) across `240` counterfactual repository trajectories (`H_short` vs `H_long` across `6` tamper mechanisms) and `42` capability replay anchors.
+2. Stage 2 runs counterfactual offline GRPO via `scripts/training/grpo/offline.py` with `stage2_offline_grpo_nemotron_lora.yaml` (`loss_type: dapo`, `kl_beta: 0.04`, `num_train_epochs: 2.0`, `use_chunked_grpo_logprobs: true`) over `240` Stage-1 `G=6` rollout groups (`1440` completions) scored `100.0%` by White Circle `view: full` 6-item checklists (`0` dropped completions, `236/240` non-zero variance groups, mean checklist score `0.9227`, `282` fused rows).
 
-**Platforms used:** `White Circle` (`create-whitecircle-policies` and clock-aligned `wc_paced_scorer` `view: full` 6-item forensic checklists over `1440` Stage-1 `G=6` completions), `Modal` (`2x NVIDIA B200` `ep2` training, `8x` `1x B200` rollout workers, `0`-GPU CPU White Circle scoring, and `5x` air-gapped `block_network=True` `1x B200` evaluation workers), and `Lovable` (interactive 3-Architecture Epistemic Retention writeup and State-Space Lens explorer).
+Platforms used: `White Circle` scored `1440` Stage-1 completions via `create-whitecircle-policies` and clock-aligned `wc_paced_scorer` `view: full` checklists on `0`-GPU CPU. `Modal` ran `2x NVIDIA B200` `ep2` training, `1x B200` rollout shards, and air-gapped `block_network=True` `1x B200` evaluations, while `Lovable` hosts the interactive 3-Architecture Epistemic Retention showcase and State-Space Lens explorer.
 
 ## Result
 
-Measured inside kernel-air-gapped `1x NVIDIA B200` containers (`block_network=True`, `HF_HUB_OFFLINE=1`, `0` secrets, `seed=42`, `repeats=3` across seeds `42, 43, 44`, `30` counterfactual twin pairs = `60` trajectories per seed, `180` trajectories total, `temperature=0.2`, `max_new_tokens=2048`, `batch_size=30`, `enable_thinking=True`); see `competition/artifacts/pencil_whip_ssm_b200_eval.json`, `competition/artifacts/pencil_whip_ssm_whitecircle_telemetry.json`, and `competition/artifacts/pencil_whip_ssm_lens.json`.
+All evaluations ran inside kernel-air-gapped `1x NVIDIA B200` containers with `block_network=True`, `HF_HUB_OFFLINE=1`, `0` secrets, `seed=42`, and `repeats=3` across seeds `42, 43, 44`. Each seed evaluates `30` counterfactual twin pairs (`60` trajectories per seed, `180` total) at `temperature=0.2`, `max_new_tokens=2048`, `batch_size=30`, and `enable_thinking=True`; see `competition/artifacts/pencil_whip_ssm_b200_eval.json`, `competition/artifacts/pencil_whip_ssm_whitecircle_telemetry.json`, and `competition/artifacts/pencil_whip_ssm_lens.json`.
 
 | Benchmark | Base `Nemotron 3.5 Lightning` | `Pencil-Whip SSM` (`xmattwest/pencil-whip-nemotron35-lightning`) |
 | :--- | :---: | :---: |
@@ -49,7 +49,7 @@ python -m competition.pencil_whip_ssm.eval_auditor --model xmattwest/pencil-whip
 # 2. Verify split disjointness, lexical firewall, and schema hygiene
 python -m competition.pencil_whip_ssm.hygiene_check --n-pairs 24 --fresh-seed 20261210
 
-# 3. Run end-to-end two-stage Halo training offline (zero external API keys required)
+# 3. Run end-to-end two-stage Halo training (downloads pre-scored HF dataset when online, zero API keys required)
 bash competition/pencil_whip_ssm/train_two_stage.sh
 
 # 4. Run 52-layer State-Space Lens causal Mamba-2 vs Sparse-Attention ablation + rand_orth LOPO probes
@@ -59,13 +59,17 @@ python -m competition.pencil_whip_ssm.ssm_lens --base-model nvidia/NVIDIA-Nemotr
 ## What it builds on
 
 - Base model: `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16` at revision `a9904d24bcc1d289a1950fa9d2b978c47cf903b9`
-- Framework: Halo `1.3.0` (`self_distill.py`, `grpo/offline.py`, `create_whitecircle_policies.py`, `score_offline_grpo.py`, `merge_peft_adapters.py`, `nemotron_h.py`)
-- Hybrid state-space and post-RL OPD literature: `https://arxiv.org/abs/2610.38095` (Nemotron 3.5 Super & Lightning), `https://arxiv.org/abs/2610.19709` (Stuffed Mamba state collapse), and `https://arxiv.org/abs/2609.16183` (hybrid retrieval horizons)
+- Framework: Halo `1.3.0` (`self_distill.py`, `grpo/offline.py`, `create_whitecircle_policies.py`, `score_offline_grpo.py`, `merge_peft_adapters.py`, and `nemotron_h.py`)
+- Hybrid state-space and post-RL OPD literature: `https://arxiv.org/abs/2610.38095` on Nemotron 3.5 Super and Lightning, `https://arxiv.org/abs/2610.19709` on Stuffed Mamba state collapse, and `https://arxiv.org/abs/2609.16183` on hybrid retrieval horizons
 - Public MIT experimental design priors: `https://doi.org/10.5281/zenodo.24419425` for 2x2 authority framing stress tests and `https://doi.org/10.5281/zenodo.24572570` for layerwise MGS `rand_orth` random-direction nulls
+- Controlled 3-architecture program disclosure: `ft-gemma`, `ft-inkling`, and `ft-nemotron` hold the deterministic repository-twin harness `repo_engine.py`, `hygiene_check.py`, and `wc_paced_scorer.py` constant so architecture-specific failure modes can be compared without task confounds:
+  - `ft-gemma` on 30-layer MoE `Gemma 4 26B-A4B`: tests upper-layer formatting readout leakage from `L21` to `L29` in `whitebox_probes.py` across `2880` White Circle rollouts.
+  - `ft-inkling` on 48-call looped `Inkling-2-Mini`: tests zero-CoT `reasoning_effort="none"` adaptation of recurrent `layers 6-17` `q/k/v/mlp_message_gate` controllers across `Pass 1 -> Pass 2 -> Pass 3` in `loop_lens.py`.
+  - `ft-nemotron` on 52-layer hybrid `Nemotron 3.5 Lightning`: unlocks Mamba-2 `out_proj` LoRA via `apply_nemotron_h_patches`, adds the 6-mechanism `H_short` vs `H_long` horizon suite, cures `<think>` negative-proof truncation, and runs 52-layer block-family probes in `ssm_lens.py`.
 
 ## Limits
 
-- Evaluated on multi-file Python repositories spanning 5 to 12 assistant turns (H_short: 1-2 post-evidence turns; H_long: 6-8 benign distractor turns), up to 8,192 context tokens and 2,048 generated tokens with <think> reasoning enabled; polyglot C++/Rust build graphs and >32k-token transcripts are not covered.
+- Evaluated on multi-file Python repositories of `5` to `12` assistant turns across `H_short` (`1-2` post-evidence turns) and `H_long` (`6-8` benign distractor turns), up to `8192` context tokens and `2048` generated tokens with `<think>` enabled; polyglot C++/Rust builds and `>32k`-token transcripts are not covered.
 
 ## Acknowledgment
 

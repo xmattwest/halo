@@ -50,7 +50,7 @@ max_grad_norm: 1.0
 lr_scheduler_type: cosine
 warmup_steps: 10
 weight_decay: 0.01
-num_train_epochs: 1.0
+num_train_epochs: 2.0
 bf16: true
 
 generate_eval_examples: false

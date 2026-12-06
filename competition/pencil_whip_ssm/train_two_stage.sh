@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end two-stage Halo 1.3.0 post-training launcher for Pencil-Whip SSM (Nemotron 3.5 Lightning).
-# Runs 100% offline with zero external API keys:
-#   1. Synthesizes deterministic Stage-1 OPD and Stage-2 Offline-GRPO JSONL datasets (unless pre-populated).
+# Runs with zero external API keys:
+#   1. Downloads pre-scored White Circle rollouts from FINETUNE_DATASET when online, or synthesizes deterministic JSONLs offline.
 #   2. Launches Stage 1: scripts/training/distillation/self_distill.py (Attention q/k/v/o_proj + Mamba-2 in_proj/out_proj).
 #   3. Streams Stage-1 PEFT merge onto local NVMe for Stage-2 KL reference anchoring.
 #   4. Launches Stage 2: scripts/training/grpo/offline.py (loss_type=dapo, kl_beta=0.04 + 15% capability anchors).
@@ -15,6 +15,7 @@ cd "$REPO_ROOT"
 PYTHON_BIN="${PYTHON_BIN:-python}"
 HUB_BASE_MODEL="${HUB_BASE_MODEL:-nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16}"
 BASE_MODEL="${BASE_MODEL:-$HUB_BASE_MODEL}"
+FINETUNE_DATASET="${FINETUNE_DATASET:-xmattwest/pencil-whip-nemotron35-dataset}"
 DATA_DIR="${DATA_DIR:-data/pencil_whip_ssm}"
 STAGE1_LORA_DIR="${STAGE1_LORA_DIR:-checkpoints/pencil_whip_ssm-stage1-lora}"
 STAGE1_MERGED_DIR="${STAGE1_MERGED_DIR:-checkpoints/pencil_whip_ssm-stage1-merged}"
@@ -33,6 +34,18 @@ for cand in 1 2 4 8; do
     EP_SIZE="$cand"
   fi
 done
+
+if [[ "${HF_HUB_OFFLINE:-0}" != "1" ]] && [[ ! -f "$DATA_DIR/stage1_self_distill.jsonl" || ! -f "$DATA_DIR/stage2_offline_grpo_wc_fused.jsonl" ]]; then
+  echo "[Pencil-Whip SSM] Downloading pre-scored dataset $FINETUNE_DATASET -> $DATA_DIR..."
+  "$PYTHON_BIN" - "$FINETUNE_DATASET" "$DATA_DIR" <<'PY' || echo "[Pencil-Whip SSM] HF dataset download unavailable; falling back to local dataset_builder."
+import os, sys
+from huggingface_hub import snapshot_download
+
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+repo_id, local_dir = sys.argv[1], sys.argv[2]
+snapshot_download(repo_id=repo_id, repo_type="dataset", local_dir=local_dir)
+PY
+fi
 
 STAGE1_DATA="${STAGE1_DATA:-$DATA_DIR/stage1_self_distill.jsonl}"
 if [[ -f "$DATA_DIR/stage2_offline_grpo_wc_fused.jsonl" ]]; then

@@ -250,6 +250,7 @@ def test_halo_yaml_configs_parse_cleanly(monkeypatch: pytest.MonkeyPatch) -> Non
         (OfflineGRPOScriptArguments, OfflineGRPOConfig, ModelArguments, ParallelismArguments)
     ).parse_yaml_file(s2_yaml)
     assert grpo2.loss_type == "dapo"
+    assert grpo2.num_train_epochs == pytest.approx(2.0)
     assert grpo2.kl_beta == pytest.approx(0.04)
     assert grpo2.use_chunked_grpo_logprobs is True
     assert args2.pad_token == "<unk>"

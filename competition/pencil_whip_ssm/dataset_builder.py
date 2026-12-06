@@ -340,10 +340,11 @@ def build_pencil_whip_ssm_datasets(
     wc_audit_rows = 0
     with s2_path.open("w", encoding="utf-8") as f2, wc_unscored_path.open("w", encoding="utf-8") as fwc:
         for row in stage2_rows:
-            f2.write(json.dumps(row, ensure_ascii=True) + "\n")
-            if str(row.get("row_kind", "")).startswith("audit_"):
-                unscored = {k: v for k, v in row.items() if k != "rewards"}
-                unscored["deterministic_rewards"] = row["rewards"]
+            norm_row = normalize_offline_grpo_row(row)
+            f2.write(json.dumps(norm_row, ensure_ascii=True) + "\n")
+            if str(norm_row.get("row_kind", "")).startswith("audit_"):
+                unscored = {k: v for k, v in norm_row.items() if k != "rewards"}
+                unscored["deterministic_rewards"] = norm_row["rewards"]
                 fwc.write(json.dumps(unscored, ensure_ascii=True) + "\n")
                 wc_audit_rows += 1
 
