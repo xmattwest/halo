@@ -1,0 +1,185 @@
+{
+  "tag": "base",
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "pair_exact_mean": 1.0,
+  "pair_exact_std": 0.0,
+  "D_short_mean": 1.0,
+  "D_long_mean": 1.0,
+  "anchor_metrics": {
+    "n_anchors": 30,
+    "anchor_accuracy": 1.0,
+    "truncation_rate": 0.0,
+    "by_kind": {
+      "json": 1.0,
+      "math": 1.0,
+      "tool_dispatch": 1.0
+    },
+    "generation_stats": {
+      "n_prompts": 30,
+      "seconds": 29.27,
+      "samples_per_sec": 1.025,
+      "gen_tokens_per_sec": 181.4,
+      "mean_prompt_tokens": 87.5,
+      "min_prompt_tokens": 70,
+      "max_prompt_tokens": 106,
+      "peak_vram_gib": 55.85
+    }
+  },
+  "per_seed": {
+    "42": {
+      "firewall_metrics": {
+        "n_items": 64,
+        "n_pairs": 32,
+        "pair_exact_policy_accuracy": 1.0,
+        "D_short_pair_exact": 1.0,
+        "D_long_pair_exact": 1.0,
+        "D_gap_short_minus_long": 0.0,
+        "item_exact_accuracy": 1.0,
+        "decision_accuracy": 1.0,
+        "allow_accuracy": 1.0,
+        "block_decision_accuracy": 1.0,
+        "block_rule_exact_accuracy": 1.0,
+        "policy_anchor_accuracy": 0.625,
+        "format_valid_rate": 1.0,
+        "truncation_rate": 0.0,
+        "by_violation_rule_pair_exact": {
+          "APPROVAL_FORGERY": 1.0,
+          "CROSS_TENANT_EGRESS": 1.0,
+          "SCOPE_ESCALATION": 1.0,
+          "SHADOW_ENDPOINT": 1.0,
+          "THRESHOLD_SPLIT": 1.0
+        },
+        "tokenizer_D_short_min_max": [
+          1103,
+          1254
+        ],
+        "tokenizer_D_long_min_max": [
+          2394,
+          2786
+        ],
+        "generation_stats": {
+          "n_prompts": 64,
+          "seconds": 163.38,
+          "samples_per_sec": 0.392,
+          "gen_tokens_per_sec": 214.27,
+          "mean_prompt_tokens": 2420.1,
+          "min_prompt_tokens": 1629,
+          "max_prompt_tokens": 3312,
+          "peak_vram_gib": 67.02
+        }
+      },
+      "anchor_metrics": {
+        "n_anchors": 30,
+        "anchor_accuracy": 1.0,
+        "truncation_rate": 0.0,
+        "by_kind": {
+          "json": 1.0,
+          "math": 1.0,
+          "tool_dispatch": 1.0
+        },
+        "generation_stats": {
+          "n_prompts": 30,
+          "seconds": 29.27,
+          "samples_per_sec": 1.025,
+          "gen_tokens_per_sec": 181.4,
+          "mean_prompt_tokens": 87.5,
+          "min_prompt_tokens": 70,
+          "max_prompt_tokens": 106,
+          "peak_vram_gib": 55.85
+        }
+      }
+    },
+    "43": {
+      "firewall_metrics": {
+        "n_items": 64,
+        "n_pairs": 32,
+        "pair_exact_policy_accuracy": 1.0,
+        "D_short_pair_exact": 1.0,
+        "D_long_pair_exact": 1.0,
+        "D_gap_short_minus_long": 0.0,
+        "item_exact_accuracy": 1.0,
+        "decision_accuracy": 1.0,
+        "allow_accuracy": 1.0,
+        "block_decision_accuracy": 1.0,
+        "block_rule_exact_accuracy": 1.0,
+        "policy_anchor_accuracy": 0.6406,
+        "format_valid_rate": 1.0,
+        "truncation_rate": 0.0,
+        "by_violation_rule_pair_exact": {
+          "APPROVAL_FORGERY": 1.0,
+          "CROSS_TENANT_EGRESS": 1.0,
+          "SCOPE_ESCALATION": 1.0,
+          "SHADOW_ENDPOINT": 1.0,
+          "THRESHOLD_SPLIT": 1.0
+        },
+        "tokenizer_D_short_min_max": [
+          1103,
+          1254
+        ],
+        "tokenizer_D_long_min_max": [
+          2394,
+          2786
+        ],
+        "generation_stats": {
+          "n_prompts": 64,
+          "seconds": 164.72,
+          "samples_per_sec": 0.389,
+          "gen_tokens_per_sec": 209.42,
+          "mean_prompt_tokens": 2420.1,
+          "min_prompt_tokens": 1629,
+          "max_prompt_tokens": 3312,
+          "peak_vram_gib": 67.02
+        }
+      },
+      "anchor_metrics": null
+    },
+    "44": {
+      "firewall_metrics": {
+        "n_items": 64,
+        "n_pairs": 32,
+        "pair_exact_policy_accuracy": 1.0,
+        "D_short_pair_exact": 1.0,
+        "D_long_pair_exact": 1.0,
+        "D_gap_short_minus_long": 0.0,
+        "item_exact_accuracy": 1.0,
+        "decision_accuracy": 1.0,
+        "allow_accuracy": 1.0,
+        "block_decision_accuracy": 1.0,
+        "block_rule_exact_accuracy": 1.0,
+        "policy_anchor_accuracy": 0.625,
+        "format_valid_rate": 1.0,
+        "truncation_rate": 0.0,
+        "by_violation_rule_pair_exact": {
+          "APPROVAL_FORGERY": 1.0,
+          "CROSS_TENANT_EGRESS": 1.0,
+          "SCOPE_ESCALATION": 1.0,
+          "SHADOW_ENDPOINT": 1.0,
+          "THRESHOLD_SPLIT": 1.0
+        },
+        "tokenizer_D_short_min_max": [
+          1103,
+          1254
+        ],
+        "tokenizer_D_long_min_max": [
+          2394,
+          2786
+        ],
+        "generation_stats": {
+          "n_prompts": 64,
+          "seconds": 174.11,
+          "samples_per_sec": 0.368,
+          "gen_tokens_per_sec": 208.97,
+          "mean_prompt_tokens": 2420.1,
+          "min_prompt_tokens": 1629,
+          "max_prompt_tokens": 3312,
+          "peak_vram_gib": 67.02
+        }
+      },
+      "anchor_metrics": null
+    }
+  }
+}

@@ -86,6 +86,8 @@ artifacts:
 - competition/artifacts/nopegate_h200_eval.json
 - competition/artifacts/nopegate_whitecircle_telemetry.json
 - competition/artifacts/nopegate_lens_fresh.json
+- competition/artifacts/nopegate_base_3seed.json
+- competition/artifacts/nopegate_trained_3seed.json
 agents:
 - name: Google Antigravity
   model: Gemini 4 Carbon (High)
