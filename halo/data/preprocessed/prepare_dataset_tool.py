@@ -480,7 +480,7 @@ def run_dataset_preparation(args: PrepareDatasetArguments, config: Preprocessing
         else:
             staged = stage_remote_output(output_type, output_key, scratch, args)
         tokenizer_or_processor = load_vlm_processor(config) if config.is_vlm else load_tokenizer(config)
-        no_extra = not any(getattr(config, k) for k in (*TEMPLATE_COLUMN_KNOBS, "images_field"))
+        no_extra = not any(getattr(config, k, None) for k in (*TEMPLATE_COLUMN_KNOBS, "images_field"))
         with parquet_columns_hint(
             (config.text_field,) if (config.mode == "text" and not config.is_vlm and no_extra) else None
         ):

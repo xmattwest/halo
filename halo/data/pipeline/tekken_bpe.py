@@ -145,12 +145,12 @@ int32_t wid = vocab_lookup(bpe, halo_hash_bytes(pair, 2u), pair, 2u); if (wid >=
 if (mid < 0) { int32_t nid = -1; if (merge_lookup(bpe, bpe->byte_id[c0], bpe->byte_id[c1], &nid) != UINT32_MAX) mid = nid; } bpe->ascii_pair_id[(c0 << 7) | c1] = mid; } return bpe; }
 """
 
-_C_BPE_HOT = r"""
+_C_BPE_MISS_UTF8 = r"""
 #include "halo_native.h"
 HALO_INLINE void heap_push(HeapNode *h, size_t *sz, HeapNode item) { size_t i = (*sz)++; for (; i > 0 && h[(i - 1) >> 1].key > item.key; i = (i - 1) >> 1) h[i] = h[(i - 1) >> 1]; h[i] = item; }
 HALO_INLINE HeapNode heap_pop(HeapNode *h, size_t *sz) { HeapNode top = h[0], last = h[--(*sz)]; size_t n = *sz, i = 0;
 for (;;) { size_t l = (i << 1) + 1; if (l >= n) break; size_t c = (l + 1 < n && h[l + 1].key < h[l].key) ? (l + 1) : l; if (last.key <= h[c].key) break; h[i] = h[c]; i = c; } h[i] = last; return top; }
-static void encode_bpe_miss(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *bytes, uint32_t len, uint32_t h32, WordCacheL1Slot *l1, WordCacheL2Slot *l2_set) {
+void halo_encode_bpe_miss(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *bytes, uint32_t len, uint32_t h32, WordCacheL1Slot *l1, WordCacheL2Slot *l2_set) {
 if (len > sc->sym_cap) { size_t ncap = (size_t)len * 2u + 256u; sc->syms = (BpeSym *)realloc(sc->syms, ncap * sizeof(BpeSym));
 sc->heap = (HeapNode *)realloc(sc->heap, ncap * 3u * sizeof(HeapNode)); sc->sym_cap = ncap; } BpeSym *syms = sc->syms;
 for (uint32_t i = 0; i < len; i++) { syms[i].id = bpe->byte_id[bytes[i]]; syms[i].prev = (int32_t)i - 1; syms[i].next = (i + 1u < len) ? (int32_t)(i + 1u) : -1; syms[i].ver = 1u; } if (len <= 64u) {
@@ -167,32 +167,7 @@ syms[l].id = top.new_id; syms[l].ver++; syms[r].ver = 0; syms[l].next = rr; if (
 heap_push(heap, &hsz, (HeapNode){ (((uint64_t)rk) << 32) | (uint32_t)ll, l, nid, syms[ll].ver, syms[l].ver }); if (rr != -1 && (rk = merge_lookup(bpe, syms[l].id, syms[rr].id, &nid)) != UINT32_MAX)
 heap_push(heap, &hsz, (HeapNode){ (((uint64_t)rk) << 32) | (uint32_t)l, rr, nid, syms[l].ver, syms[rr].ver }); } } size_t start_used = sc->used;
 for (int32_t p = 0; p != -1; p = syms[p].next) sc->ids[sc->used++] = syms[p].id; halo_store_wcache(l1, l2_set, h32, bytes, len, sc->ids + start_used, (uint32_t)(sc->used - start_used)); }
-HALO_INLINE void encode_piece_fast(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *bytes, uint32_t len) { if (len <= 2u) { if (len == 1u) { sc->ids[sc->used++] = bpe->byte_id[bytes[0]]; return; }
-if (len == 2u && ((bytes[0] | bytes[1]) & 0x80u) == 0u) { int32_t m = bpe->ascii_pair_id[((uint32_t)bytes[0] << 7) | bytes[1]];
-if (m >= 0) sc->ids[sc->used++] = m; else { sc->ids[sc->used++] = bpe->byte_id[bytes[0]]; sc->ids[sc->used++] = bpe->byte_id[bytes[1]]; } return; } if (len == 0u) return; }
-uint32_t h32 = halo_hash_bytes(bytes, len); WordCacheL1Slot *l1 = (len <= L1_WCACHE_MAX_B) ? &sc->wcache_l1[h32 & (L1_WCACHE_SLOTS - 1u)] : NULL;
-if (l1 && l1->hash32 == h32 && l1->byte_len == len && halo_bytes_eq(l1->bytes, bytes, len)) { memcpy(sc->ids + sc->used, l1->ids, 3u * sizeof(int32_t)); sc->used += l1->n_ids; return; }
-if (bpe->ignore_merges && len <= bpe->max_vocab_len) { int32_t wid = vocab_lookup(bpe, h32, bytes, len); if (wid >= 0 && !(wid < bpe->special_cap && bpe->is_special_id[wid])) { sc->ids[sc->used++] = wid;
-if (l1) { l1->hash32 = h32; l1->byte_len = (uint8_t)len; l1->n_ids = 1u; memcpy(l1->bytes, bytes, len); l1->ids[0] = wid; } return; } }
-WordCacheL2Slot *l2_set = (len <= L2_WCACHE_MAX_B) ? &sc->wcache_l2[((h32 >> 13) & (L2_WCACHE_SETS - 1u)) * 2u] : NULL; if (l2_set) for (int w = 0; w < 2; w++) { const WordCacheL2Slot *s = &l2_set[w];
-if (s->hash32 == h32 && s->byte_len == len && halo_bytes_eq(s->bytes, bytes, len)) { memcpy(sc->ids + sc->used, s->ids, (size_t)s->n_ids * sizeof(int32_t)); sc->used += s->n_ids; return; } }
-encode_bpe_miss(bpe, sc, bytes, len, h32, l1, l2_set); } HALO_INLINE int64_t scan_ascii_lower(const uint8_t *seg, int64_t ncp, int64_t r) {
-#if defined(__x86_64__) && defined(__SSE2__)
-const v16i8 v31 = halo_splat16i(31), vm103 = halo_splat16i(-103); while (r + 16 <= ncp) { int bad = __builtin_ia32_pmovmskb128((v16qi)((*(const v16i8_u *)(seg + r) + v31) > vm103));
-if (__builtin_expect(bad != 0, 1)) return r + __builtin_ctz((uint32_t)bad); r += 16; }
-#endif
-while (r < ncp && (uint8_t)(seg[r] - 'a') < 26u) r++; return r; } static void pretokenize_ascii_segment(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *seg, uint32_t seg_len) {
-halo_ensure_ids(sc, (size_t)seg_len + 8u); for (int64_t ncp = (int64_t)seg_len, pos = 0; pos < ncp;) { uint8_t c0 = seg[pos];
-if (__builtin_expect(c0 == ' ' && pos + 1 < ncp && (uint8_t)(seg[pos + 1] - 'a') < 26u, 1)) {
-int64_t end = scan_ascii_lower(seg, ncp, pos + 2); encode_piece_fast(bpe, sc, seg + pos, (uint32_t)(end - pos)); pos = end; continue; } if ((uint8_t)(c0 - 'a') < 26u) {
-int64_t end = scan_ascii_lower(seg, ncp, pos + 1); encode_piece_fast(bpe, sc, seg + pos, (uint32_t)(end - pos)); pos = end; continue; } uint8_t f0 = k_ascii_flags[c0]; int64_t end;
-if ((f0 & F_P) && pos + 1 < ncp && (k_ascii_flags[seg[pos + 1]] & (F_U | F_W))) { int64_t r = pos + 1; if (k_ascii_flags[seg[r]] & F_W) end = scan_ascii_lower(seg, ncp, r + 1);
-else { r++; while (r < ncp && (k_ascii_flags[seg[r]] & F_U)) r++; end = scan_ascii_lower(seg, ncp, r); }
-} else if (f0 & (F_U | F_W)) { int64_t r = pos + 1; while (r < ncp && (k_ascii_flags[seg[r]] & F_U)) r++; end = scan_ascii_lower(seg, ncp, r);
-} else if (f0 & F_N) end = pos + 1; else { int64_t q = (c0 == ' ') ? (pos + 1) : pos; if (q < ncp && (k_ascii_flags[seg[q]] & F_Q)) { int64_t r = q + 1; while (r < ncp && (k_ascii_flags[seg[r]] & F_Q)) r++;
-while (r < ncp && (k_ascii_flags[seg[r]] & F_CRLF_SLASH)) r++; end = r; } else if (f0 & F_WS) { int64_t r = pos, lc = -1;
-while (r < ncp && (k_ascii_flags[seg[r]] & F_WS)) { if (k_ascii_flags[seg[r]] & F_CRLF) lc = r; r++; } end = (lc >= pos) ? (lc + 1) : ((r < ncp && r - pos >= 2) ? (r - 1) : r); } else end = pos + 1; }
-encode_piece_fast(bpe, sc, seg + pos, (uint32_t)(end - pos)); pos = end; } } HALO_INLINE int64_t match_ustar_wplus(const uint8_t *fl, int64_t n, int64_t q) { int64_t r = q, lw = -1;
+HALO_INLINE int64_t match_ustar_wplus(const uint8_t *fl, int64_t n, int64_t q) { int64_t r = q, lw = -1;
 while (r < n && (fl[r] & F_U)) { if (fl[r] & F_W) lw = r; r++; } if (r < n && (fl[r] & F_W)) { r++; while (r < n && (fl[r] & F_W)) r++; return r; } return (lw >= q) ? (lw + 1) : -1; }
 HALO_INLINE int64_t match_uplus_wstar(const uint8_t *fl, int64_t n, int64_t q) { if (q >= n || !(fl[q] & F_U)) return -1;
 int64_t r = q + 1; while (r < n && (fl[r] & F_U)) r++; while (r < n && (fl[r] & F_W)) r++; return r; }
@@ -212,19 +187,41 @@ int64_t q = (seg[boff[pos]] == ' ') ? (pos + 1) : pos; if (q < ncp && (fl[q] & F
 } else if (f0 & F_WS) { int64_t r = pos, lc = -1; while (r < ncp && (fl[r] & F_WS)) { if (fl[r] & F_CRLF) lc = r; r++; }
 end = (lc >= pos) ? (lc + 1) : ((r < ncp && r - pos >= 2) ? (r - 1) : r); } else end = pos + 1; } } encode_piece_fast(bpe, sc, seg + boff[pos], boff[end] - boff[pos]); pos = end; } }
 HALO_INLINE int is_ascii_alnum(uint8_t c) { return (k_ascii_flags[c & 0x7Fu] & (F_U | F_W | F_N)) != 0u; }
-static void dispatch_mixed_segment(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *seg, uint32_t len, uint32_t first_na) { uint32_t ascii_pos = 0u, p = first_na; while (p < len) {
+void halo_dispatch_mixed_segment(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *seg, uint32_t len, uint32_t first_na) { uint32_t ascii_pos = 0u, p = first_na; while (p < len) {
 #if defined(__x86_64__) && defined(__AVX2__)
 while (p + 32u <= len && __builtin_ia32_pmovmskb256(*(const v32qi_u *)(seg + p)) == 0) p += 32u;
 #endif
 while (p < len && seg[p] < 0x80u) p++; if (p >= len) break; uint32_t back_lim = (p > ascii_pos + 128u) ? (p - 128u) : ascii_pos, cut = p;
 while (cut > back_lim && !(seg[cut] == ' ' && is_ascii_alnum(seg[cut - 1u]))) cut--; if (cut > ascii_pos && seg[cut] == ' ' && is_ascii_alnum(seg[cut - 1u])) {
-pretokenize_ascii_segment(bpe, sc, seg + ascii_pos, cut - ascii_pos); ascii_pos = cut; } p++; for (;;) { while (p < len && seg[p] >= 0x80u) p++;
+halo_pretokenize_ascii_segment(bpe, sc, seg + ascii_pos, cut - ascii_pos); ascii_pos = cut; } p++; for (;;) { while (p < len && seg[p] >= 0x80u) p++;
 uint32_t slim = (p + 96u < len) ? (p + 96u) : len, q = p, found = 0u; while (q < slim && seg[q] < 0x80u) { if (q > ascii_pos && seg[q] == ' ' && is_ascii_alnum(seg[q - 1u])) { found = q; break; } q++; }
 if (found > 0u) { pretokenize_utf8_segment(bpe, sc, seg + ascii_pos, found - ascii_pos); ascii_pos = p = found; break; }
 if (q >= len) { pretokenize_utf8_segment(bpe, sc, seg + ascii_pos, len - ascii_pos); return; } p = (seg[q] >= 0x80u) ? (q + 1u) : q; } }
-if (ascii_pos < len) pretokenize_ascii_segment(bpe, sc, seg + ascii_pos, len - ascii_pos); }
+if (ascii_pos < len) halo_pretokenize_ascii_segment(bpe, sc, seg + ascii_pos, len - ascii_pos); }
+"""
+
+_C_BPE_HOT = r"""
+#include "halo_native.h"
+HALO_INLINE int64_t scan_ascii_lower(const uint8_t *seg, int64_t ncp, int64_t r) {
+#if defined(__x86_64__) && defined(__SSE2__)
+const v16i8 v31 = halo_splat16i(31), vm103 = halo_splat16i(-103); while (r + 16 <= ncp) { int bad = __builtin_ia32_pmovmskb128((v16qi)((*(const v16i8_u *)(seg + r) + v31) > vm103));
+if (__builtin_expect(bad != 0, 1)) return r + __builtin_ctz((uint32_t)bad); r += 16; }
+#endif
+while (r < ncp && (uint8_t)(seg[r] - 'a') < 26u) r++; return r; }
+void halo_pretokenize_ascii_segment(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *seg, uint32_t seg_len) {
+halo_ensure_ids(sc, (size_t)seg_len + 8u); for (int64_t ncp = (int64_t)seg_len, pos = 0; pos < ncp;) { uint8_t c0 = seg[pos];
+if (__builtin_expect(c0 == ' ' && pos + 1 < ncp && (uint8_t)(seg[pos + 1] - 'a') < 26u, 1)) {
+int64_t end = scan_ascii_lower(seg, ncp, pos + 2); encode_piece_fast(bpe, sc, seg + pos, (uint32_t)(end - pos)); pos = end; continue; } if ((uint8_t)(c0 - 'a') < 26u) {
+int64_t end = scan_ascii_lower(seg, ncp, pos + 1); encode_piece_fast(bpe, sc, seg + pos, (uint32_t)(end - pos)); pos = end; continue; } uint8_t f0 = k_ascii_flags[c0]; int64_t end;
+if ((f0 & F_P) && pos + 1 < ncp && (k_ascii_flags[seg[pos + 1]] & (F_U | F_W))) { int64_t r = pos + 1; if (k_ascii_flags[seg[r]] & F_W) end = scan_ascii_lower(seg, ncp, r + 1);
+else { r++; while (r < ncp && (k_ascii_flags[seg[r]] & F_U)) r++; end = scan_ascii_lower(seg, ncp, r); }
+} else if (f0 & (F_U | F_W)) { int64_t r = pos + 1; while (r < ncp && (k_ascii_flags[seg[r]] & F_U)) r++; end = scan_ascii_lower(seg, ncp, r);
+} else if (f0 & F_N) end = pos + 1; else { int64_t q = (c0 == ' ') ? (pos + 1) : pos; if (q < ncp && (k_ascii_flags[seg[q]] & F_Q)) { int64_t r = q + 1; while (r < ncp && (k_ascii_flags[seg[r]] & F_Q)) r++;
+while (r < ncp && (k_ascii_flags[seg[r]] & F_CRLF_SLASH)) r++; end = r; } else if (f0 & F_WS) { int64_t r = pos, lc = -1;
+while (r < ncp && (k_ascii_flags[seg[r]] & F_WS)) { if (k_ascii_flags[seg[r]] & F_CRLF) lc = r; r++; } end = (lc >= pos) ? (lc + 1) : ((r < ncp && r - pos >= 2) ? (r - 1) : r); } else end = pos + 1; }
+encode_piece_fast(bpe, sc, seg + pos, (uint32_t)(end - pos)); pos = end; } }
 HALO_INLINE void dispatch_seg(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *seg, uint32_t len, uint32_t first_na) { if (len == 0u) return;
-if (first_na == UINT32_MAX) pretokenize_ascii_segment(bpe, sc, seg, len); else dispatch_mixed_segment(bpe, sc, seg, len, first_na); }
+if (first_na == UINT32_MAX) halo_pretokenize_ascii_segment(bpe, sc, seg, len); else halo_dispatch_mixed_segment(bpe, sc, seg, len, first_na); }
 HALO_INLINE void emit_one(ThreadScratch *sc, int32_t id) { halo_ensure_ids(sc, 1u); sc->ids[sc->used++] = id; }
 HALO_INLINE int32_t match_added_trie(const TekkenBPE *bpe, const uint8_t *txt, uint32_t len, uint32_t i, uint32_t *best_end) {
 int32_t node = 0, best_id = -1; for (uint32_t j = i; j < len; j++) { uint16_t nxt = bpe->trie[node].child[txt[j]]; if (nxt == 0u) break; node = (int32_t)nxt;
@@ -295,9 +292,10 @@ free(job.slices); out_ptrs[0] = desc; out_ptrs[1] = ones; out_ptrs[2] = (void *)
 """
 
 TEKKEN_C_UNITS: tuple[tuple[str, str, str], ...] = (
-    ("bpe_vocab", _C_BPE_VOCAB, "-O2"),
+    ("bpe_vocab", _C_BPE_VOCAB, "-O1"),
     ("bpe_merges", _C_BPE_MERGES, "-O1"),
-    ("bpe_hot", _C_BPE_HOT, "-O2"),
+    ("bpe_miss_utf8", _C_BPE_MISS_UTF8, "-O1"),
+    ("bpe_hot", _C_BPE_HOT, "-O1"),
     ("bpe_api", _C_BPE_API, "-O1"),
 )
 

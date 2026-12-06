@@ -119,8 +119,28 @@ int halo_parse_json_utf8_str(const uint8_t **pp, const uint8_t *end, uint8_t *ds
 int halo_bytelevel_utf8_to_raw(const TekkenBPE *bpe, const uint8_t *utf8, uint32_t ulen, uint8_t *raw, uint32_t *rlen);
 void halo_free_tekken_bpe(TekkenBPE *bpe);
 TekkenBPE *halo_load_tekken_vocab_prefix(const uint8_t *map, size_t file_size, int ignore_merges, const uint8_t *added_blob, int32_t added_count, const uint8_t **out_merges_body);
+void halo_encode_bpe_miss(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *bytes, uint32_t len, uint32_t h32, WordCacheL1Slot *l1, WordCacheL2Slot *l2_set);
 static const uint8_t __attribute__((unused)) k_ascii_flags[128] = { 96,96,96,96,96,96,96,96,96,40,152,40,40,152,96,96,96,96,96,96,96,96,96,96,96,96,96,96,96,96,96,96,40,96,96,96,96,96,96,96,96,96,96,96,96,96,96,224,4,4,4,4,4,4,4,4,4,4,96,96,96,96,96,96,
     96,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,96,96,96,96,96,96,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,96,96,96,96,96 };
+HALO_INLINE void encode_piece_fast(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *bytes, uint32_t len) {
+    if (len <= 2u) { if (len == 1u) { sc->ids[sc->used++] = bpe->byte_id[bytes[0]]; return; }
+        if (len == 2u && ((bytes[0] | bytes[1]) & 0x80u) == 0u) { int32_t m = bpe->ascii_pair_id[((uint32_t)bytes[0] << 7) | bytes[1]];
+            if (m >= 0) sc->ids[sc->used++] = m; else { sc->ids[sc->used++] = bpe->byte_id[bytes[0]]; sc->ids[sc->used++] = bpe->byte_id[bytes[1]]; } return; }
+        if (len == 0u) return; }
+    uint32_t h32 = halo_hash_bytes(bytes, len); WordCacheL1Slot *l1 = (len <= L1_WCACHE_MAX_B) ? &sc->wcache_l1[h32 & (L1_WCACHE_SLOTS - 1u)] : NULL;
+    if (l1 && l1->hash32 == h32 && l1->byte_len == len && halo_bytes_eq(l1->bytes, bytes, len)) {
+        memcpy(sc->ids + sc->used, l1->ids, 3u * sizeof(int32_t)); sc->used += l1->n_ids; return; }
+    if (bpe->ignore_merges && len <= bpe->max_vocab_len) { int32_t wid = vocab_lookup(bpe, h32, bytes, len);
+        if (wid >= 0 && !(wid < bpe->special_cap && bpe->is_special_id[wid])) { sc->ids[sc->used++] = wid;
+            if (l1) { l1->hash32 = h32; l1->byte_len = (uint8_t)len; l1->n_ids = 1u; memcpy(l1->bytes, bytes, len); l1->ids[0] = wid; }
+            return; } }
+    WordCacheL2Slot *l2_set = (len <= L2_WCACHE_MAX_B) ? &sc->wcache_l2[((h32 >> 13) & (L2_WCACHE_SETS - 1u)) * 2u] : NULL;
+    if (l2_set) for (int w = 0; w < 2; w++) { const WordCacheL2Slot *s = &l2_set[w];
+        if (s->hash32 == h32 && s->byte_len == len && halo_bytes_eq(s->bytes, bytes, len)) {
+            memcpy(sc->ids + sc->used, s->ids, (size_t)s->n_ids * sizeof(int32_t)); sc->used += s->n_ids; return; } }
+    halo_encode_bpe_miss(bpe, sc, bytes, len, h32, l1, l2_set); }
+void halo_pretokenize_ascii_segment(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *seg, uint32_t seg_len);
+void halo_dispatch_mixed_segment(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *seg, uint32_t len, uint32_t first_na);
 void halo_encode_full_document(const TekkenBPE *bpe, ThreadScratch *sc, const uint8_t *txt, uint32_t len, int append_eos, int32_t eos_id, int truncate_len);
 HALO_EXPORT void halo_free_token_slabs(void *slabs_ptr);
 #endif

@@ -154,7 +154,7 @@ offs_buf = NULL; data_buf = NULL; rc = 0; cleanup: if (pages) for (int32_t i = 0
 free(pages); free(tmp_page); free(dict_uncomp); free(dict_ptrs); free(dict_lens); free(tids); free(offs_buf); free(data_buf); munmap((void *)file_map, (size_t)st.st_size); return rc; }
 """
 
-PARQUET_C_UNITS: tuple[tuple[str, str, str], ...] = (("pq_all", _C_PQ_ALL, "-O2"),)
+PARQUET_C_UNITS: tuple[tuple[str, str, str], ...] = (("pq_all", _C_PQ_ALL, "-O1"),)
 
 
 def read_local_parquet_table_fast(path: str, num_threads: int, *, columns: Sequence[str] | None = None) -> pa.Table:

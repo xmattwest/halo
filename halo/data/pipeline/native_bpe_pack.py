@@ -153,7 +153,7 @@ HALO_EXPORT int halo_pack_bfd(const void *in_offsets, const void *in_vals, const
     out_meta[0] = total_bins; out_meta[1] = total_toks; out_meta[2] = total_items; out_meta[3] = vlarge; return 0; }
 """
 
-BFD_C_UNITS: tuple[tuple[str, str, str], ...] = (("bfd_pack", _C_PACK_BFD, "-O2"),)
+BFD_C_UNITS: tuple[tuple[str, str, str], ...] = (("bfd_pack", _C_PACK_BFD, "-O1"),)
 
 
 def preload_native_pipeline(*, include_bfd: bool) -> None:
