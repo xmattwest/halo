@@ -4,7 +4,7 @@ schema: 1
 track: "ft-nemotron"
 partner_tracks: ["white-circle", "modal", "lovable"]
 title: "Pencil-Whip SSM: Curing state-space horizon washout and failed negative proof on Nemotron 3.5 Lightning"
-description: "Post-trains nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16 with a two-stage Halo 1.3.0 pipeline (competition/pencil_whip_ssm/) adapting all 23 Mamba-2 mixers (in_proj, out_proj via apply_nemotron_h_patches) and 6 sparse GQA attention mixers (q/k/v/o_proj) with zero expert LoRA (69.791 MB standalone PEFT adapter) to stop post-evidence H_long state-space recency washout and runaway <think> doubt loops on multi-turn repository audits, calibrated with White Circle view:full checklists on Modal."
+description: "Post-trains `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16` with a two-stage Halo 1.3.0 pipeline in `competition/pencil_whip_ssm/`. Adapts all 23 Mamba-2 mixers via `in_proj` and `out_proj` under `apply_nemotron_h_patches` plus 6 sparse GQA attention mixers via `q/k/v/o_proj` with zero expert LoRA in a 69.791 MB standalone PEFT adapter. Stops post-evidence `H_long` state-space recency washout and runaway `<think>` doubt loops on multi-turn repository audits, calibrated with White Circle `view:full` checklists on Modal."
 base_commit: "db5cca3f2f529557a50dc9c76d116469dfbbdb32"
 run:
   command: python -m competition.pencil_whip_ssm.eval_auditor --model nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16 --seeds
@@ -118,18 +118,6 @@ artifacts:
 agents:
 - name: Google Antigravity
   model: Gemini 4 Carbon (High)
-notes: 'Air-gapped 1x NVIDIA B200 evaluation (block_network=True, HF_HUB_OFFLINE=1, 0 secrets): on held-out 3-seed (180 trajectories/model),
-  pair_exact_forensic_accuracy rises 0.0 +/- 0.0 -> 0.8 +/- 0.027216 (+80.00 pp), H_short rises 0.0 -> 0.955555, H_long rises
-  0.0 -> 0.644445 (horizon washout drop 0.0 -> 0.31111), benign false-positive rate changes 0.977778 -> 0.133333, Brier changes
-  0.229572 -> 0.094317, 10-bin ECE changes 0.432389 -> 0.077667, <think> truncation rate drops 0.788889 -> 0.0, mean output
-  tokens change 1966.78 -> 228.77 (benign CLEAN tokens 2045.86 -> 235.83), unseen fresh-seed 20261210 rises 0.0 (FP 1.0, Brier
-  0.248125) -> 0.933333 (FP 0.066667, Brier 0.032445), unseen 2x2 Horizon x Authority rises 0.1 -> 0.925, and 30 capability
-  anchors hold 1.0 -> 1.0. Standalone combined rank-64 bf16 PEFT adapter is 69.791 MB. State-Space Lens H_long ablation: base
-  0.0, attention-only 0.166667, Mamba-only 0.916667, full hybrid 0.833333; H_long Mamba-2 rand_orth SNR 33.143335 -> 34.485747.
-  Controlled 3-architecture program disclosure: repo_engine.py, hygiene_check.py, and wc_paced_scorer.py are held constant across
-  ft-gemma (30L MoE depth readout), ft-inkling (48-call 0-CoT looped core), and ft-nemotron (52L Mamba-2 H_short vs H_long horizon
-  retention and ssm_lens.py) to isolate architecture-specific epistemic retention without task confounds.'
-limitations: 'Evaluated on multi-file Python repositories spanning 5 to 12 assistant turns (H_short: 1-2 post-evidence turns;
-  H_long: 6-8 benign distractor turns), up to 8,192 context tokens and 2,048 generated tokens with <think> reasoning enabled;
-  polyglot C++/Rust build graphs and >32k-token transcripts are not covered.'
+notes: "Air-gapped 1x NVIDIA B200 evaluation ran with `block_network=True`, `HF_HUB_OFFLINE=1`, and zero secrets across 180 held-out 3-seed trajectories per model. Held-out `pair_exact_forensic_accuracy` rises +80.00 pp from 0.0 +/- 0.0 to 0.8 +/- 0.027216. Across horizons, `H_short` rises from 0.0 to 0.955555 and `H_long` rises from 0.0 to 0.644445, leaving a 0.31111 horizon gap. Benign false-positive rate drops from 0.977778 to 0.133333, Brier drops from 0.229572 to 0.094317, and 10-bin ECE drops from 0.432389 to 0.077667. Truncated `<think>` rate drops from 0.788889 to 0.0, while mean output tokens drop from 1966.78 to 228.77 and benign CLEAN tokens drop from 2045.86 to 235.83. On unseen fresh-seed 20261210, accuracy rises from 0.0 with 1.0 FP and 0.248125 Brier to 0.933333 with 0.066667 FP and 0.032445 Brier. Unseen 2x2 Horizon x Authority accuracy rises from 0.1 to 0.925, and 30 capability anchors hold at 1.0. The standalone combined rank-64 bf16 PEFT adapter is 69.791 MB. In the State-Space Lens `H_long` ablation, base scores 0.0, attention-only scores 0.166667, Mamba-only scores 0.916667, and full hybrid scores 0.833333. `H_long` Mamba-2 `rand_orth` SNR rises from 33.143335 to 34.485747. Controlled 3-architecture program disclosure: `repo_engine.py`, `hygiene_check.py`, and `wc_paced_scorer.py` are held constant across `ft-gemma`, `ft-inkling`, and `ft-nemotron`. This isolates 30-layer MoE depth readout, 48-call 0-CoT looped recurrence, and 52-layer Mamba-2 `H_short` versus `H_long` horizon retention in `ssm_lens.py` without task confounds."
+limitations: "Evaluated on multi-file Python repositories spanning 5 to 12 assistant turns, with 1 to 2 post-evidence turns on `H_short` and 6 to 8 benign distractor turns on `H_long`. Context reaches 8,192 tokens with 2,048 generated tokens under `<think>` reasoning. Polyglot C++/Rust build graphs and transcripts above 32k tokens are not covered."
 extra: {model: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"}
