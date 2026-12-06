@@ -151,8 +151,9 @@ def test_normalize_offline_grpo_row_validation() -> None:
 def test_policies_json_and_wc_paced_scorer_dry_run(tmp_path: Path) -> None:
     pol_path = REPO_ROOT / "competition" / "nopegate" / "policies.json"
     pols = json.loads(pol_path.read_text(encoding="utf-8"))
-    assert len(pols) == 1
-    assert len(pols[0]["items"]) == 6
+    assert "nopegate_firewall" in pols
+    assert len(pols["nopegate_firewall"]["items"]) == 6
+    assert isinstance(pols["nopegate_firewall"]["allowed_content"], list)
 
     assert fuse_rewards(1.0, 1.0) == 1.0
     assert fuse_rewards(-1.0, 0.0) == -1.0
