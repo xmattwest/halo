@@ -76,9 +76,8 @@ async def _score_all_with_halo_wc(
                 last_t = time.monotonic()
                 stats["wc_calls"] += 1
                 sample = ScoringSample(prompt=prompt, completion=comp)
-                res_list = await scorer.score_batch([sample])
-                sr = res_list[0]
-                if sr.valid and sr.score is not None:
+                sr = await scorer.score_one(sample)
+                if sr.error is None and sr.score is not None:
                     stats["wc_scored"] += 1
                     if sr.metrics and sr.metrics.get(f"whitecircle/{term.name}/flagged", 0.0) >= 0.5:
                         stats["wc_flagged"] += 1
