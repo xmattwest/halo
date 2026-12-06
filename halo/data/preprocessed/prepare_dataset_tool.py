@@ -22,7 +22,16 @@ from halo.checkpoint.atomic import DISPLACED_SUFFIX, clear_staging_path
 from halo.data.collators.collator_rules import reject_unpackable_family
 from halo.data.conversation import TEMPLATE_COLUMN_KNOBS
 from halo.data.pipeline.coordinated_map import dataset_num_proc_override, ensure_cache_dir, scratch_dataset_maps
-from halo.data.pipeline.native_bpe_pack import fast_tokenizer_vocab_len, parse_tokenizer_json_header
+from halo.data.pipeline.native_bpe_pack import (
+    finish_pending_native_compile,
+    preload_native_pipeline,
+    reap_pending_native_compile,
+)
+from halo.data.pipeline.tekken_bpe import (
+    fast_tokenizer_vocab_len,
+    is_supported_tekken_header,
+    parse_tokenizer_json_header,
+)
 from halo.data.preprocessed.metadata import PreprocessingConfig
 from halo.data.preprocessed.preparation import preprocess_dataset
 from halo.data.render_columns import reject_missing_render_column
@@ -84,119 +93,49 @@ def apply_tokenizer_overrides(tokenizer, config: PreprocessingConfig) -> None:
         tokenizer.pad_token = tokenizer.eos_token
 
 
-def _extract_special_token_str(entry: Any) -> str | None:
-    """Resolve a plain string or serialized AddedToken mapping from tokenizer_config.json."""
-    if isinstance(entry, str):
-        return entry
-    if isinstance(entry, dict) and isinstance(entry.get("content"), str):
-        return entry["content"]
-    return None
+def _tok_str(v: Any) -> str | None:
+    return (
+        v
+        if isinstance(v, str)
+        else (v.get("content") if isinstance(v, dict) and isinstance(v.get("content"), str) else None)
+    )
 
 
 class _LazyLocalTokenizer:
     """Deferred local fast-tokenizer proxy serving metadata without constructing Python AddedToken objects."""
 
-    def __init__(
-        self,
-        *,
-        config: PreprocessingConfig,
-        tokenizer_json_path: str,
-        vocab_len: int,
-        eos_token: str | None,
-        eos_token_id: int | None,
-        pad_token: str | None,
-        pad_token_id: int | None,
-        bos_token: str | None,
-        bos_token_id: int | None,
-        split_special_tokens: bool,
-    ) -> None:
-        object.__setattr__(self, "_config", config)
-        object.__setattr__(self, "_tokenizer_json_path", tokenizer_json_path)
-        object.__setattr__(self, "_vocab_len", vocab_len)
-        object.__setattr__(self, "_eos_token", eos_token)
-        object.__setattr__(self, "_eos_token_id", eos_token_id)
-        object.__setattr__(self, "_pad_token", pad_token)
-        object.__setattr__(self, "_pad_token_id", pad_token_id)
-        object.__setattr__(self, "_bos_token", bos_token)
-        object.__setattr__(self, "_bos_token_id", bos_token_id)
-        object.__setattr__(self, "_split_special_tokens", split_special_tokens)
-        object.__setattr__(self, "_wrapped", None)
+    def __init__(self, cfg: PreprocessingConfig, tok_json: str, vlen: int, attrs: dict[str, Any]) -> None:
+        self.__dict__.update(
+            _config=cfg, _halo_tokenizer_json_path=tok_json, _vocab_len=vlen, _attrs=attrs, _wrapped=None
+        )
 
     def _halo_materialize_tokenizer(self) -> PreTrainedTokenizer:
-        wrapped = object.__getattribute__(self, "_wrapped")
-        if wrapped is None:
-            cfg = object.__getattribute__(self, "_config")
-            wrapped = AutoTokenizer.from_pretrained(cfg.model_name_or_path, trust_remote_code=cfg.trust_remote_code)
-            apply_tokenizer_overrides(wrapped, cfg)
-            object.__setattr__(self, "_wrapped", wrapped)
-        return wrapped
+        if (w := self.__dict__["_wrapped"]) is None:
+            cfg = self.__dict__["_config"]
+            w = AutoTokenizer.from_pretrained(cfg.model_name_or_path, trust_remote_code=cfg.trust_remote_code)
+            apply_tokenizer_overrides(w, cfg)
+            self.__dict__["_wrapped"] = w
+        return w
 
     @property  # type: ignore[misc]
     def __class__(self) -> type:
-        wrapped = object.__getattribute__(self, "_wrapped")
-        return type(wrapped) if wrapped is not None else PreTrainedTokenizerBase
-
-    @property
-    def _halo_tokenizer_json_path(self) -> str:
-        return object.__getattribute__(self, "_tokenizer_json_path")
-
-    @property
-    def name_or_path(self) -> str:
-        wrapped = object.__getattribute__(self, "_wrapped")
-        if wrapped is not None:
-            return wrapped.name_or_path
-        return object.__getattribute__(self, "_config").model_name_or_path
-
-    @property
-    def is_fast(self) -> bool:
-        return True
-
-    @property
-    def split_special_tokens(self) -> bool:
-        wrapped = object.__getattribute__(self, "_wrapped")
-        if wrapped is not None:
-            return wrapped.split_special_tokens
-        return object.__getattribute__(self, "_split_special_tokens")
-
-    @property
-    def eos_token(self) -> str | None:
-        wrapped = object.__getattribute__(self, "_wrapped")
-        return wrapped.eos_token if wrapped is not None else object.__getattribute__(self, "_eos_token")
-
-    @property
-    def eos_token_id(self) -> int | None:
-        wrapped = object.__getattribute__(self, "_wrapped")
-        return wrapped.eos_token_id if wrapped is not None else object.__getattribute__(self, "_eos_token_id")
-
-    @property
-    def pad_token(self) -> str | None:
-        wrapped = object.__getattribute__(self, "_wrapped")
-        return wrapped.pad_token if wrapped is not None else object.__getattribute__(self, "_pad_token")
-
-    @property
-    def pad_token_id(self) -> int | None:
-        wrapped = object.__getattribute__(self, "_wrapped")
-        return wrapped.pad_token_id if wrapped is not None else object.__getattribute__(self, "_pad_token_id")
-
-    @property
-    def bos_token(self) -> str | None:
-        wrapped = object.__getattribute__(self, "_wrapped")
-        return wrapped.bos_token if wrapped is not None else object.__getattribute__(self, "_bos_token")
-
-    @property
-    def bos_token_id(self) -> int | None:
-        wrapped = object.__getattribute__(self, "_wrapped")
-        return wrapped.bos_token_id if wrapped is not None else object.__getattribute__(self, "_bos_token_id")
+        return type(w) if (w := self.__dict__["_wrapped"]) is not None else PreTrainedTokenizerBase
 
     def __len__(self) -> int:
-        wrapped = object.__getattribute__(self, "_wrapped")
-        return len(wrapped) if wrapped is not None else object.__getattribute__(self, "_vocab_len")
+        return len(w) if (w := self.__dict__["_wrapped"]) is not None else self.__dict__["_vocab_len"]
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         return self._halo_materialize_tokenizer()(*args, **kwargs)
 
     def __getattr__(self, name: str) -> Any:
-        return getattr(self._halo_materialize_tokenizer(), name)
+        d = object.__getattribute__(self, "__dict__")
+        if "_wrapped" not in d or (name.startswith("__") and name.endswith("__")):
+            raise AttributeError(name)
+        return (
+            d["_attrs"][name]
+            if (d["_wrapped"] is None and name in d["_attrs"])
+            else getattr(self._halo_materialize_tokenizer(), name)
+        )
 
     def __setattr__(self, name: str, value: Any) -> None:
         setattr(self._halo_materialize_tokenizer(), name, value)
@@ -204,63 +143,65 @@ class _LazyLocalTokenizer:
     def __reduce__(self):
         return self._halo_materialize_tokenizer().__reduce__()
 
+    def __del__(self) -> None:
+        if sys.meta_path is not None and "_wrapped" in object.__getattribute__(self, "__dict__"):
+            finish_pending_native_compile()
+
 
 def _try_load_lazy_local_tokenizer(config: PreprocessingConfig) -> Any | None:
-    """Build a deferred local fast-tokenizer proxy when metadata files suffice without custom overrides."""
-    model_dir = config.model_name_or_path
-    if not os.path.isdir(model_dir) or any(
-        (config.trust_remote_code, config.pad_token, config.eos_token, config.bos_token, config.chat_template)
-    ):
-        return None
-    tokenizer_json = os.path.join(model_dir, "tokenizer.json")
-    tokenizer_cfg = os.path.join(model_dir, "tokenizer_config.json")
-    if not (os.path.isfile(tokenizer_json) and os.path.isfile(tokenizer_cfg)):
+    mdir = config.model_name_or_path
+    tok_json, tok_cfg = os.path.join(mdir, "tokenizer.json"), os.path.join(mdir, "tokenizer_config.json")
+    ovr = (config.trust_remote_code, config.pad_token, config.eos_token, config.bos_token, config.chat_template)
+    if not os.path.isdir(mdir) or any(ovr) or not (os.path.isfile(tok_json) and os.path.isfile(tok_cfg)):
         return None
     try:
-        with open(tokenizer_cfg, encoding="utf-8") as fh:
+        with open(tok_cfg, encoding="utf-8") as fh:
             cfg_data = json.load(fh)
     except (OSError, ValueError):
         return None
-    if not isinstance(cfg_data, dict) or cfg_data.get("use_fast") is False:
-        return None
-    header = parse_tokenizer_json_header(tokenizer_json)
-    if header is None:
-        return None
-    added_list = header.get("added_tokens") or []
-    added_map = {
-        str(item["content"]): int(item["id"])
-        for item in added_list
-        if isinstance(item, dict) and "content" in item and "id" in item
-    }
-    eos_token = _extract_special_token_str(cfg_data.get("eos_token"))
-    bos_token = _extract_special_token_str(cfg_data.get("bos_token"))
-    pad_token = _extract_special_token_str(cfg_data.get("pad_token"))
-    if pad_token is None:
-        pad_token = eos_token
-
-    if eos_token is not None and eos_token not in added_map:
-        return None
-    if pad_token is not None and pad_token not in added_map:
-        return None
-    if bos_token is not None and bos_token not in added_map:
-        return None
-
-    vocab_len = fast_tokenizer_vocab_len(tokenizer_json, added_list)
-    if vocab_len is None or vocab_len <= 0:
-        return None
-
-    return _LazyLocalTokenizer(
-        config=config,
-        tokenizer_json_path=tokenizer_json,
-        vocab_len=vocab_len,
-        eos_token=eos_token,
-        eos_token_id=added_map[eos_token] if eos_token is not None else None,
-        pad_token=pad_token,
-        pad_token_id=added_map[pad_token] if pad_token is not None else None,
-        bos_token=bos_token,
-        bos_token_id=added_map[bos_token] if bos_token is not None else None,
-        split_special_tokens=bool(cfg_data.get("split_special_tokens", False)),
+    hdr = (
+        parse_tokenizer_json_header(tok_json)
+        if isinstance(cfg_data, dict) and cfg_data.get("use_fast") is not False
+        else None
     )
+    if hdr is None:
+        return None
+    added_list = hdr.get("added_tokens") or []
+    amap = {
+        str(t["content"]): int(t["id"]) for t in added_list if isinstance(t, dict) and "content" in t and "id" in t
+    }
+    eos, bos = _tok_str(cfg_data.get("eos_token")), _tok_str(cfg_data.get("bos_token"))
+    pad = _tok_str(cfg_data.get("pad_token")) or eos
+    vlen = (
+        fast_tokenizer_vocab_len(tok_json, added_list)
+        if all(t is None or t in amap for t in (eos, pad, bos))
+        else None
+    )
+    if not vlen or vlen <= 0:
+        return None
+    attrs = {
+        "name_or_path": mdir,
+        "is_fast": True,
+        "split_special_tokens": bool(cfg_data.get("split_special_tokens", False)),
+        "eos_token": eos,
+        "eos_token_id": amap[eos] if eos is not None else None,
+        "pad_token": pad,
+        "pad_token_id": amap[pad] if pad is not None else None,
+        "bos_token": bos,
+        "bos_token_id": amap[bos] if bos is not None else None,
+        "_halo_is_tekken": is_supported_tekken_header(hdr),
+    }
+    return _LazyLocalTokenizer(config, tok_json, vlen, attrs)
+
+
+def _should_preload_native(cfg: PreprocessingConfig, is_tekken: bool) -> bool:
+    ok_cfg = (cfg.is_vlm, cfg.mode, cfg.train_on_completions_only, cfg.tokenizer_backend) == (
+        False,
+        "text",
+        False,
+        "hf",
+    )
+    return is_tekken and ok_cfg and available_cpu_count() >= 4
 
 
 def load_tokenizer(config: PreprocessingConfig) -> PreTrainedTokenizer:
@@ -271,6 +212,8 @@ def load_tokenizer(config: PreprocessingConfig) -> PreTrainedTokenizer:
             config.model_name_or_path, trust_remote_code=config.trust_remote_code
         )
         apply_tokenizer_overrides(tokenizer, config)
+    elif _should_preload_native(config, bool(getattr(tokenizer, "_halo_is_tekken", False))):
+        preload_native_pipeline(include_bfd=False)
 
     logger.info(f"Tokenizer vocab size: {len(tokenizer)}")
     logger.info(f"Pad token: {tokenizer.pad_token}")
@@ -469,6 +412,7 @@ def bake(
     logger.info("=" * 60)
 
 
+@reap_pending_native_compile
 def run_dataset_preparation(args: PrepareDatasetArguments, config: PreprocessingConfig) -> None:
     """Refused under a multi-process launch and while another run bakes the same output; a dry run stops after the
     summary. The destination is checked before the input loads; a local output is baked beside it and swapped in."""
@@ -485,6 +429,10 @@ def run_dataset_preparation(args: PrepareDatasetArguments, config: Preprocessing
 
     if args.allow_cross_document_linear_attention and not config.pack_sequences:
         raise ValueError("--allow_cross_document_linear_attention needs --pack_sequences: only packed rows cross.")
+    tok_json = os.path.join(config.model_name_or_path, "tokenizer.json")
+    hdr = parse_tokenizer_json_header(tok_json) if (not args.dry_run and os.path.isfile(tok_json)) else None
+    if hdr is not None and _should_preload_native(config, is_supported_tekken_header(hdr)):
+        preload_native_pipeline(include_bfd=config.pack_sequences)
     if config.pack_sequences:
         hf_config = AutoConfig.from_pretrained(config.model_name_or_path, trust_remote_code=config.trust_remote_code)
         reject_unpackable_family(

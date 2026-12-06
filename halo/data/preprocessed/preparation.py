@@ -124,12 +124,19 @@ def _tokenize_splits(
     config: PreprocessingConfig,
     eos_token_ids: frozenset[int] | None,
 ) -> dict[str, Dataset]:
-    tokenize = tokenize_vlm_dataset if config.is_vlm else tokenize_dataset
+    defer = (
+        not config.is_vlm
+        and config.pack_sequences
+        and config.packing_strategy in ("bfd", "bfd_split")
+        and 1 <= config.max_length <= 262144
+    )
     tokenized = {}
     for split, split_data in splits.items():
         if split_data is None:
             continue
-        rows = tokenize(split_data, tokenizer_or_processor, config, split, eos_token_ids=eos_token_ids)
+        extra = {} if config.is_vlm else {"defer_gather": defer}
+        tokenize = tokenize_vlm_dataset if config.is_vlm else tokenize_dataset
+        rows = tokenize(split_data, tokenizer_or_processor, config, split, eos_token_ids=eos_token_ids, **extra)
         if config.pack_sequences:
             rows = coordinated_pack(
                 rows,

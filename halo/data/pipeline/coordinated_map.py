@@ -28,7 +28,7 @@ from halo.data.pipeline.map_cache_key import (
     stamp_cache_key,
     transform_cache_name,
 )
-from halo.data.pipeline.native_bpe_pack import pack_bfd_table_fast
+from halo.data.pipeline.native_bpe_pack import pack_bfd_slabs_fast, pack_bfd_table_fast
 from halo.data.pipeline.rejected_rows import dataset_total_size, is_valid_example, report_rejected_rows
 from halo.data.sources.dataset_cache import publish_cached_download
 from halo.env import env_int
@@ -477,25 +477,28 @@ def coordinated_pack(
     cache_strategy = "wrapped_documents" if strategy == "wrapped" else strategy
     cache_file_name = packed_cache_file_name(documents, cache_strategy, seq_length, split)
 
+    slabs = getattr(documents, "_halo_token_slabs", None)
     if _scratch_cache_dir is not None and not is_multi_rank_run() and strategy in ("bfd", "bfd_split"):
-        if not len(dataset):
+        if (slabs.kept_rows if slabs is not None else len(dataset)) == 0:
             raise ValueError(f"Cannot pack the {split} split: it has no rows.")
         label = f"[{operation_name}] Main (rank {get_global_rank()})"
-        logger.info(f"{label}...")
-        doc_table = (
-            documents.with_format("arrow")[:] if getattr(documents, "_indices", None) is not None else documents.data
-        )
-        packed_table = pack_bfd_table_fast(
-            doc_table,
-            seq_length,
-            batch_rows=_PACK_BATCH_ROWS,
-            overflow_split=(strategy == "bfd_split"),
-            num_threads=max(1, num_proc),
-        )
+        kw = {
+            "batch_rows": _PACK_BATCH_ROWS,
+            "overflow_split": strategy == "bfd_split",
+            "num_threads": max(1, num_proc),
+            "log_label": label,
+        }
+        if slabs is not None:
+            packed_table = pack_bfd_slabs_fast(slabs, seq_length, **kw)
+        else:
+            doc_table = (
+                documents.with_format("arrow")[:]
+                if getattr(documents, "_indices", None) is not None
+                else documents.data
+            )
+            packed_table = pack_bfd_table_fast(doc_table, seq_length, **kw)
         if packed_table is not None:
-            logger.info(f"{label} completed")
-            packed_fp = hashlib.md5(cache_file_name.encode()).hexdigest()[:16]
-            packed = Dataset(packed_table, fingerprint=packed_fp)
+            packed = Dataset(packed_table, fingerprint=hashlib.md5(cache_file_name.encode()).hexdigest()[:16])
             stamp_cache_key(packed, cache_file_name)
             return _restore_packed_format(packed, documents)
 

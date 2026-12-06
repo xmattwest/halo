@@ -7,6 +7,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
+import pyarrow as pa
 import torch
 from datasets import Dataset, Features
 from jinja2 import TemplateError
@@ -29,8 +30,13 @@ from halo.data.pipeline.coordinated_map import (
     in_scratch_dataset_maps,
     resolve_map_num_proc,
 )
-from halo.data.pipeline.native_bpe_pack import encode_fast_backend_column_to_arrow, encode_tekken_column_to_arrow
+from halo.data.pipeline.native_bpe_pack import reap_pending_native_compile
 from halo.data.pipeline.rejected_rows import is_valid_example, report_rejected_rows
+from halo.data.pipeline.tekken_bpe import (
+    encode_fast_backend_column_to_arrow,
+    encode_tekken_column_to_arrow,
+    encode_tekken_column_to_slabs,
+)
 from halo.data.pipeline.text_rows import build_chat_row_processor, build_text_row_processor, text_render_kwargs
 from halo.data.pipeline.vlm_rows import build_vlm_history
 from halo.data.preprocessed.metadata import PreprocessingConfig
@@ -229,86 +235,71 @@ def _bake_labels(
 
 def _try_tokenize_text_in_memory(
     dataset: Dataset,
-    tokenizer: PreTrainedTokenizer,
-    config: PreprocessingConfig,
+    tok: PreTrainedTokenizer,
+    cfg: PreprocessingConfig,
     split_name: str,
+    *,
+    defer_gather: bool = False,
 ) -> Dataset | None:
-    """Tokenize a raw-text split directly into Arrow buffers during single-process scratch bakes."""
+    """Tokenize a raw-text split directly into Arrow buffers or C99 slabs during single-process scratch bakes."""
+    ok_cfg = (cfg.mode, cfg.train_on_completions_only, cfg.tokenizer_backend) == ("text", False, "hf")
+    if not ok_cfg or type(tok) is GigatokenTokenizerProxy or getattr(tok, "split_special_tokens", False):
+        return None
+    orig_len = len(dataset)
     if (
-        config.mode != "text"
-        or config.train_on_completions_only
-        or config.tokenizer_backend != "hf"
-        or type(tokenizer) is GigatokenTokenizerProxy
-        or getattr(tokenizer, "split_special_tokens", False)
-        or not in_scratch_dataset_maps()
+        not in_scratch_dataset_maps()
         or is_multi_rank_run()
+        or orig_len == 0
+        or cfg.text_field not in dataset.column_names
+        or not getattr(tok, "is_fast", False)
     ):
         return None
-    original_len = len(dataset)
-    if original_len == 0 or config.text_field not in dataset.column_names:
-        return None
-
-    num_threads = resolve_map_num_proc(config.num_proc)
-    include_mask = not config.pack_sequences
-    truncate_len = None if config.pack_sequences else config.max_length
-    eos_id = tokenizer.eos_token_id
-    source_table = dataset.with_format("arrow")[:] if getattr(dataset, "_indices", None) is not None else dataset.data
-    column = source_table.column(config.text_field)
-
-    tokenizer_json_path = getattr(tokenizer, "_halo_tokenizer_json_path", None)
-    if tokenizer_json_path is None:
-        candidate = os.path.join(str(getattr(tokenizer, "name_or_path", "")), "tokenizer.json")
-        if os.path.isfile(candidate):
-            tokenizer_json_path = candidate
-
+    src_tbl = dataset.with_format("arrow")[:] if getattr(dataset, "_indices", None) is not None else dataset.data
+    col, mask = src_tbl.column(cfg.text_field), not cfg.pack_sequences
+    tok_json = getattr(tok, "_halo_tokenizer_json_path", None)
+    if tok_json is None and os.path.isfile(
+        cand := os.path.join(str(getattr(tok, "name_or_path", "")), "tokenizer.json")
+    ):
+        tok_json = cand
     label = f"[map operation (tokenizing {split_name})] Main (rank {get_global_rank()})"
-    encoded: tuple[Any, int] | None = None
-    logged_start = False
-    if tokenizer_json_path is not None:
-        logger.info(f"{label}...")
-        logged_start = True
-        encoded = encode_tekken_column_to_arrow(
-            column,
-            tokenizer_json_path,
-            append_eos=config.append_eos,
-            eos_id=eos_id,
-            truncate_max_length=truncate_len,
-            include_attention_mask=include_mask,
-            num_threads=num_threads,
-        )
+    logger.info(f"{label}...")
+    slabs, encoded = None, None
+    kw = {
+        "append_eos": cfg.append_eos,
+        "eos_id": tok.eos_token_id,
+        "truncate_max_length": None if cfg.pack_sequences else cfg.max_length,
+        "num_threads": resolve_map_num_proc(cfg.num_proc),
+    }
+    if tok_json is not None:
+        if defer_gather and not mask and (sres := encode_tekken_column_to_slabs(col, tok_json, **kw)) is not None:
+            slabs, kept_len = sres
+            encoded = (pa.table({"input_ids": pa.array([], type=pa.list_(pa.int32()))}), kept_len)
+        if encoded is None:
+            encoded = encode_tekken_column_to_arrow(col, tok_json, include_attention_mask=mask, **kw)
     if encoded is None:
-        backend_tok = getattr(tokenizer, "backend_tokenizer", None)
-        if backend_tok is None:
-            return None
-        if not logged_start:
-            logger.info(f"{label}...")
-        encoded = encode_fast_backend_column_to_arrow(
-            column,
-            backend_tok,
-            append_eos=config.append_eos,
-            eos_id=eos_id,
-            truncate_max_length=truncate_len,
-            include_attention_mask=include_mask,
-            num_threads=num_threads,
-        )
-    logger.info(f"{label} completed")
+        encoded = encode_fast_backend_column_to_arrow(col, tok.backend_tokenizer, include_attention_mask=mask, **kw)
     arrow_table, kept_len = encoded
-    if original_len > 0 and kept_len == 0:
+    logger.info(f"{label} completed")
+    if orig_len > 0 and kept_len == 0:
         raise ValueError(
-            f"Every example in the '{split_name}' split was dropped during tokenization "
-            f"({original_len} → 0). The usual cause is a wrong field name (check conversation_field / text_field) "
-            f"or an assistant_message_template that does not match the rendered assistant turn, "
-            f"not max_length={config.max_length}. Inspect one raw example against the config."
+            f"Every example in the '{split_name}' split was dropped during tokenization ({orig_len} → 0). "
+            f"The usual cause is a wrong field name (check conversation_field / text_field) or an "
+            f"assistant_message_template that does not match the rendered assistant turn, not max_length={cfg.max_length}. "
+            f"Inspect one raw example against the config."
         )
-    report_rejected_rows(
-        original_len, kept_len, f"tokenization of '{split_name}' (rows over max_length={config.max_length})"
+    report_rejected_rows(orig_len, kept_len, f"tokenization of '{split_name}' (rows over max_length={cfg.max_length})")
+    out = Dataset(
+        arrow_table,
+        fingerprint=hashlib.md5(
+            f"{dataset._fingerprint}|tok|{kept_len}|{cfg.max_length}|{cfg.append_eos}".encode()
+        ).hexdigest()[:16],
     )
-    tok_fp = hashlib.md5(
-        f"{dataset._fingerprint}|tok|{kept_len}|{config.max_length}|{config.append_eos}".encode()
-    ).hexdigest()[:16]
-    return Dataset(arrow_table, fingerprint=tok_fp)
+    if slabs is not None:
+        out._halo_token_slabs = slabs  # type: ignore[attr-defined]
+    return out
 
 
+@reap_pending_native_compile
 def tokenize_dataset(
     dataset: Dataset,
     tokenizer: PreTrainedTokenizer,
@@ -316,6 +307,7 @@ def tokenize_dataset(
     split_name: str = "train",
     *,
     eos_token_ids: frozenset[int] | None = None,
+    defer_gather: bool = False,
 ) -> Dataset:
     """Input_ids and attention_mask, plus labels under ``train_on_completions_only``; resolves unset terminators.
     Refuses ``reasoning_effort_field`` under a template that renders no level, as run setup does, since a run training
@@ -326,7 +318,7 @@ def tokenize_dataset(
         eos_token_ids = resolve_label_eos_token_ids(config, tokenizer)
 
     logger.info(f"Tokenizing {split_name} split ({len(dataset)} examples)...")
-    fast_tokenized = _try_tokenize_text_in_memory(dataset, tokenizer, config, split_name)
+    fast_tokenized = _try_tokenize_text_in_memory(dataset, tokenizer, config, split_name, defer_gather=defer_gather)
     if fast_tokenized is not None:
         return fast_tokenized
     tokenized = coordinated_map(
