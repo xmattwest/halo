@@ -7,10 +7,13 @@ import random
 from pathlib import Path
 
 import pytest
+import torch
 import torch.nn as nn
 import yaml
+from safetensors.torch import load_file, save_file
 
 from competition.nopegate import DECISION_ALLOW, DECISION_BLOCK, VIOLATION_RULES
+from competition.nopegate.combine_lora_adapters import combine_stage_adapters
 from competition.nopegate.dataset_builder import build_all_datasets, normalize_offline_grpo_row
 from competition.nopegate.domains import EVAL_DOMAINS, FRESH_DOMAINS, TRAIN_DOMAINS
 from competition.nopegate.eval_firewall import aggregate_firewall_metrics
@@ -229,3 +232,29 @@ def test_aggregate_firewall_metrics_pair_exact() -> None:
     assert m["D_short_pair_exact"] == 1.0
     assert m["D_long_pair_exact"] == 0.0
     assert m["D_gap_short_minus_long"] == 1.0
+
+
+def test_combine_lora_adapters_exact_math(tmp_path: Path) -> None:
+    s1 = tmp_path / "s1"
+    s2 = tmp_path / "s2"
+    out = tmp_path / "out"
+    s1.mkdir()
+    s2.mkdir()
+    cfg = {"r": 4, "lora_alpha": 8, "base_model_name_or_path": "meta-models/Muse-Glimmer-30B"}
+    (s1 / "adapter_config.json").write_text(json.dumps(cfg))
+    (s2 / "adapter_config.json").write_text(json.dumps(cfg))
+
+    a1, b1 = torch.randn(4, 16), torch.randn(12, 4)
+    a2, b2 = torch.randn(4, 16), torch.randn(12, 4)
+    k_a = "base_model.model.model.language_model.layers.3.self_attn.q_proj.lora_A.weight"
+    k_b = "base_model.model.model.language_model.layers.3.self_attn.q_proj.lora_B.weight"
+    save_file({k_a: a1, k_b: b1}, str(s1 / "adapter_model.safetensors"))
+    save_file({k_a: a2, k_b: b2}, str(s2 / "adapter_model.safetensors"))
+
+    res = combine_stage_adapters(s1, s2, out)
+    assert res["r_combined"] == 8
+    assert res["lora_alpha_combined"] == 16
+    wc = load_file(str(out / "adapter_model.safetensors"))
+    delta_expected = 2.0 * (b1 @ a1 + b2 @ a2)
+    delta_actual = 2.0 * (wc[k_b] @ wc[k_a])
+    assert torch.allclose(delta_actual, delta_expected, atol=1e-5)
