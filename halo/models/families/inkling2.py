@@ -5,6 +5,7 @@ supervised-token softcapped cross-entropy head."""
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import math
 
@@ -23,6 +24,16 @@ from halo.kernels.inkling2_conv import (
     short_conv1d,
     warm_dynamic_short_conv_kernels,
     warm_short_conv_kernels,
+)
+from halo.kernels.inkling2_ops import (
+    can_fuse_head_dim,
+    can_fuse_topk_router_post,
+    inkling2_l2_clip,
+    inkling2_log_scale,
+    inkling2_sigmoid_gate,
+    inkling2_topk_router_post,
+    inkling2_unweighted_rms_norm,
+    warm_inkling2_r3_kernels,
 )
 from halo.kernels.inkling2_residual import (
     attention_residual,
@@ -61,6 +72,11 @@ _UNWEIGHTED_NORM_FORWARDS = (
     inkling2_modeling.Inkling2UnweightedRMSNorm.forward,
     inkling2_loop_modeling.Inkling2LoopUnweightedRMSNorm.forward,
 )
+_IS_INKLING2_UNWEIGHTED_NORM_ATTR = "_is_inkling2_unweighted_norm"
+_IS_INKLING2_L2_CLIP_ATTR = "_is_inkling2_l2_clip"
+_IS_INKLING2_SCALED_L2_CLIP_ATTR = "_is_inkling2_scaled_l2_clip"
+_IS_INKLING2_LOG_SCALED_L2_CLIP_ATTR = "_is_inkling2_log_scaled_l2_clip"
+_KV_PROJ_PARAMETERS = ("self", "hidden_states", "cache", "conv_mask", "cache_offset", "kwargs")
 _CONVOLUTION_PARAMETERS = ("self", "hidden_states", "dynamic_input", "cache", "conv_mask", "cache_offset", "kwargs")
 _CAUSAL_LM_PARAMETERS = (
     "self",
@@ -90,10 +106,37 @@ _CONDITIONAL_GENERATION_PARAMETERS = (
     "kwargs",
 )
 
+_r3_subsystems = {
+    "o_gate": True,
+    "qk_rel_clip": True,
+    "v_norm": True,
+    "router_post": True,
+    "qkv_transpose": True,
+}
+
 
 def uses_inkling2_kernels() -> bool:
     """Read per call, so a test or an A/B toggles without reinstalling."""
     return env_flag("HALO_INKLING2_KERNELS", True)
+
+
+def r3_subsystem_enabled(name: str) -> bool:
+    """Whether R3 kernel subsystem ``name`` is active alongside ``HALO_INKLING2_KERNELS``."""
+    return uses_inkling2_kernels() and _r3_subsystems[name]
+
+
+@contextlib.contextmanager
+def inkling2_r3_subsystems(**overrides: bool):
+    """Temporarily toggle individual R3 Inkling-2 kernel subsystems for bisection and parity checks."""
+    unknown = set(overrides) - set(_r3_subsystems)
+    if unknown:
+        raise KeyError(f"Unknown Inkling-2 R3 subsystem(s): {sorted(unknown)}")
+    previous = {key: _r3_subsystems[key] for key in overrides}
+    _r3_subsystems.update(overrides)
+    try:
+        yield
+    finally:
+        _r3_subsystems.update(previous)
 
 
 def _has_no_hooks(module: nn.Module) -> bool:
@@ -103,7 +146,36 @@ def _has_no_hooks(module: nn.Module) -> bool:
 
 
 def _is_plain_unweighted_norm(norm: nn.Module) -> bool:
-    return _has_no_hooks(norm) and type(norm).forward in _UNWEIGHTED_NORM_FORWARDS
+    fwd = type(norm).forward
+    return _has_no_hooks(norm) and (
+        fwd in _UNWEIGHTED_NORM_FORWARDS or getattr(fwd, _IS_INKLING2_UNWEIGHTED_NORM_ATTR, False)
+    )
+
+
+def _is_plain_cuda_param(param: torch.Tensor) -> bool:
+    return (
+        type(param) is nn.Parameter
+        and param.is_cuda
+        and param.dtype in _SUPPORTED_DTYPES
+        and (not param.numel() or bool(param.data_ptr()))
+    )
+
+
+def _valid_pos_ids_4d(states: torch.Tensor, position_ids: torch.Tensor | None) -> bool:
+    return (
+        position_ids is not None
+        and states.dim() == 4
+        and position_ids.is_cuda
+        and position_ids.device == states.device
+        and position_ids.dim() == 2
+        and position_ids.dtype in (torch.int32, torch.int64)
+        and position_ids.shape[1] == states.shape[1]
+        and position_ids.shape[0] in (1, states.shape[0])
+    )
+
+
+def _is_sigmoid_score_fn(score_fn) -> bool:
+    return score_fn is torch.sigmoid or isinstance(score_fn, nn.Sigmoid)
 
 
 def _can_fuse_attention_residual(
@@ -144,8 +216,19 @@ def _router_forward(self, hidden_states: torch.Tensor) -> tuple[torch.Tensor, to
     that weight at the run dtype (FSDP2 takes one dtype per shard group), so it is upcast at use."""
     flat = hidden_states.float().reshape(-1, self.hidden_dim)
     logits = F.linear(flat, self.weight.float())
+    bias = self.e_score_correction_bias
+    if (
+        r3_subsystem_enabled("router_post")
+        and _is_sigmoid_score_fn(self.score_fn)
+        and type(bias) is torch.Tensor
+        and can_fuse_topk_router_post(logits, bias, self.top_k)
+    ):
+        weights, indices = inkling2_topk_router_post(
+            logits, bias, self.top_k, self.routed_scaling_factor, _TOPK_WEIGHT_NORM_EPS
+        )
+        return logits, weights, indices
     scores = self.score_fn(logits)
-    indices = torch.topk(scores + self.e_score_correction_bias, self.top_k, dim=-1, sorted=False).indices
+    indices = torch.topk(scores + bias, self.top_k, dim=-1, sorted=False).indices
     weights = scores.gather(1, indices)
     weights = weights / (weights.sum(dim=-1, keepdim=True) + _TOPK_WEIGHT_NORM_EPS)
     return logits, weights * self.routed_scaling_factor, indices
@@ -874,6 +957,58 @@ def warm_inkling2_residuals(model: nn.Module) -> None:
     for x_dt, sw_dt, dyn_dt, nh, hd, ks, train_sw in sorted(dyn_conv_shapes, key=str):
         warm_dynamic_short_conv_kernels(device, x_dt, sw_dt, dyn_dt, nh, hd, ks, train_static=train_sw)
 
+    gate_dims: set[int] = set()
+    clip_specs: set[tuple[int, int, bool, bool, bool, bool]] = set()
+    rms_specs: set[tuple[int, int, bool]] = set()
+    router_specs: set[tuple[int, int]] = set()
+    gated_out_cls = (
+        inkling2_modeling.Inkling2GatedOutputProjection,
+        inkling2_loop_modeling.Inkling2LoopGatedOutputProjection,
+    )
+    q_proj_cls = (inkling2_modeling.Inkling2QueryProjection, inkling2_loop_modeling.Inkling2LoopQueryProjection)
+    kv_proj_cls = (
+        inkling2_modeling.Inkling2KeyValueProjection,
+        inkling2_loop_modeling.Inkling2LoopKeyValueProjection,
+    )
+    rel_bias_cls = (
+        inkling2_modeling.Inkling2RelativePositionBias,
+        inkling2_loop_modeling.Inkling2LoopRelativePositionBias,
+    )
+    log_scaled_cls = (
+        inkling2_modeling.Inkling2LogScaledL2Clip,
+        inkling2_loop_modeling.Inkling2LoopLogScaledL2Clip,
+    )
+    l2_clip_cls = (inkling2_modeling.Inkling2L2Clip, inkling2_loop_modeling.Inkling2LoopL2Clip)
+    for module in backbone.modules():
+        if isinstance(module, gated_out_cls):
+            gate_dims.add(module.linear.in_features)
+        elif isinstance(module, q_proj_cls):
+            has_log = isinstance(module.norm, log_scaled_cls)
+            nh, hd = module.norm.scale.shape
+            clip_specs.add((nh, hd, True, has_log, True, bool(module.norm.scale.requires_grad)))
+        elif isinstance(module, kv_proj_cls):
+            nh = module.linear.out_features // module.head_dim
+            if isinstance(module.norm, l2_clip_cls):
+                clip_specs.add((nh, module.head_dim, False, False, True, False))
+            else:
+                rms_specs.add((nh, module.head_dim, True))
+        elif isinstance(module, rel_bias_cls):
+            has_log = isinstance(module.norm, log_scaled_cls)
+            nh, hd = module.norm.scale.shape
+            clip_specs.add((nh, hd, True, has_log, False, bool(module.norm.scale.requires_grad)))
+        elif hasattr(module, "num_experts") and hasattr(module, "top_k"):
+            ne, tk = module.num_experts, module.top_k
+            if isinstance(ne, int) and isinstance(tk, int):
+                router_specs.add((ne, tk))
+    warm_inkling2_r3_kernels(
+        device,
+        embed_dtype,
+        gate_dims=tuple(sorted(gate_dims)),
+        clip_specs=tuple(sorted(clip_specs)),
+        rms_specs=tuple(sorted(rms_specs)),
+        router_specs=tuple(sorted(router_specs)),
+    )
+
     lm_head = getattr(model, "lm_head", None)
     softcap_mod = getattr(model, "logit_softcap", None)
     if (
@@ -899,6 +1034,201 @@ def warm_inkling2_residuals(model: nn.Module) -> None:
         torch.autograd.grad(res.loss, (probe_h, probe_w) if probe_w.requires_grad else (probe_h,))
 
 
+def _unweighted_rms_norm_forward(upstream):
+    @functools.wraps(upstream)
+    def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
+        if (
+            r3_subsystem_enabled("v_norm")
+            and hidden_states.is_cuda
+            and hidden_states.dtype in _SUPPORTED_DTYPES
+            and hidden_states.dim() >= 1
+            and can_fuse_head_dim(hidden_states.shape[-1])
+        ):
+            return inkling2_unweighted_rms_norm(hidden_states, self.eps)
+        return upstream(self, hidden_states)
+
+    setattr(forward, _IS_INKLING2_UNWEIGHTED_NORM_ATTR, True)
+    return forward
+
+
+def _l2_clip_forward(upstream):
+    @functools.wraps(upstream)
+    def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
+        if (
+            r3_subsystem_enabled("qk_rel_clip")
+            and hidden_states.is_cuda
+            and hidden_states.dtype in _SUPPORTED_DTYPES
+            and hidden_states.dim() >= 1
+            and can_fuse_head_dim(hidden_states.shape[-1])
+        ):
+            return inkling2_l2_clip(hidden_states, None, self.threshold)
+        return upstream(self, hidden_states)
+
+    setattr(forward, _IS_INKLING2_L2_CLIP_ATTR, True)
+    return forward
+
+
+def _scaled_l2_clip_forward(upstream):
+    @functools.wraps(upstream)
+    def forward(self, hidden_states: torch.Tensor, position_ids: torch.Tensor | None = None) -> torch.Tensor:
+        if (
+            r3_subsystem_enabled("qk_rel_clip")
+            and hidden_states.is_cuda
+            and hidden_states.dtype in _SUPPORTED_DTYPES
+            and hidden_states.dim() >= 2
+            and _is_plain_cuda_param(self.scale)
+            and self.scale.device == hidden_states.device
+            and hidden_states.shape[-2:] == self.scale.shape
+            and can_fuse_head_dim(hidden_states.shape[-1])
+        ):
+            return inkling2_l2_clip(hidden_states, self.scale, self.threshold)
+        return upstream(self, hidden_states, position_ids)
+
+    setattr(forward, _IS_INKLING2_SCALED_L2_CLIP_ATTR, True)
+    return forward
+
+
+def _log_scale_forward(upstream):
+    @functools.wraps(upstream)
+    def forward(self, hidden_states: torch.Tensor, position_ids: torch.Tensor) -> torch.Tensor:
+        if (
+            r3_subsystem_enabled("qk_rel_clip")
+            and hidden_states.is_cuda
+            and hidden_states.dtype in _SUPPORTED_DTYPES
+            and _valid_pos_ids_4d(hidden_states, position_ids)
+            and self.log_scaling_n_floor > 0
+        ):
+            return inkling2_log_scale(hidden_states, position_ids, self.log_scaling_alpha, self.log_scaling_n_floor)
+        return upstream(self, hidden_states, position_ids)
+
+    return forward
+
+
+def _log_scaled_l2_clip_forward(upstream):
+    @functools.wraps(upstream)
+    def forward(self, hidden_states: torch.Tensor, position_ids: torch.Tensor) -> torch.Tensor:
+        if (
+            r3_subsystem_enabled("qk_rel_clip")
+            and hidden_states.is_cuda
+            and hidden_states.dtype in _SUPPORTED_DTYPES
+            and _valid_pos_ids_4d(hidden_states, position_ids)
+            and _is_plain_cuda_param(self.scale)
+            and self.scale.device == hidden_states.device
+            and hidden_states.shape[-2:] == self.scale.shape
+            and can_fuse_head_dim(hidden_states.shape[-1])
+            and _has_no_hooks(self.l2_clip)
+            and _has_no_hooks(self.log_scale)
+            and self.log_scale.log_scaling_n_floor > 0
+        ):
+            return inkling2_l2_clip(
+                hidden_states,
+                self.scale,
+                self.l2_clip.threshold,
+                position_ids,
+                self.log_scale.log_scaling_alpha,
+                self.log_scale.log_scaling_n_floor,
+            )
+        return upstream(self, hidden_states, position_ids)
+
+    setattr(forward, _IS_INKLING2_LOG_SCALED_L2_CLIP_ATTR, True)
+    return forward
+
+
+def _query_projection_forward(upstream):
+    @functools.wraps(upstream)
+    def forward(self, hidden_states: torch.Tensor, position_ids: torch.Tensor) -> torch.Tensor:
+        if not (r3_subsystem_enabled("qkv_transpose") and r3_subsystem_enabled("qk_rel_clip")):
+            return upstream(self, hidden_states, position_ids)
+        norm = self.norm
+        if not _has_no_hooks(norm):
+            return upstream(self, hidden_states, position_ids)
+        states = self.linear(hidden_states)
+        states = states.view(*states.shape[:-1], -1, self.head_dim)
+        if (
+            states.is_cuda
+            and states.dtype in _SUPPORTED_DTYPES
+            and states.dim() == 4
+            and can_fuse_head_dim(self.head_dim)
+        ):
+            norm_fwd = type(norm).forward
+            if (
+                getattr(norm_fwd, _IS_INKLING2_SCALED_L2_CLIP_ATTR, False)
+                and _is_plain_cuda_param(norm.scale)
+                and norm.scale.device == states.device
+                and states.shape[-2:] == norm.scale.shape
+            ):
+                return inkling2_l2_clip(states, norm.scale, norm.threshold, transpose_bh=True)
+            if (
+                getattr(norm_fwd, _IS_INKLING2_LOG_SCALED_L2_CLIP_ATTR, False)
+                and _valid_pos_ids_4d(states, position_ids)
+                and _is_plain_cuda_param(norm.scale)
+                and norm.scale.device == states.device
+                and states.shape[-2:] == norm.scale.shape
+                and _has_no_hooks(norm.l2_clip)
+                and _has_no_hooks(norm.log_scale)
+                and norm.log_scale.log_scaling_n_floor > 0
+            ):
+                return inkling2_l2_clip(
+                    states,
+                    norm.scale,
+                    norm.l2_clip.threshold,
+                    position_ids,
+                    norm.log_scale.log_scaling_alpha,
+                    norm.log_scale.log_scaling_n_floor,
+                    transpose_bh=True,
+                )
+        return norm(states, position_ids).transpose(1, 2)
+
+    return forward
+
+
+def _key_value_projection_forward(upstream):
+    @functools.wraps(upstream)
+    def forward(self, hidden_states: torch.Tensor, cache=None, conv_mask=None, cache_offset: int = 0, **kwargs):
+        if not r3_subsystem_enabled("qkv_transpose"):
+            return upstream(self, hidden_states, cache=cache, conv_mask=conv_mask, cache_offset=cache_offset, **kwargs)
+        norm = self.norm
+        if not _has_no_hooks(norm):
+            return upstream(self, hidden_states, cache=cache, conv_mask=conv_mask, cache_offset=cache_offset, **kwargs)
+        states = self.linear(hidden_states)
+        states = self.sconv(
+            states, hidden_states, cache=cache, conv_mask=conv_mask, cache_offset=cache_offset, **kwargs
+        )
+        states = states.view(*states.shape[:-1], -1, self.head_dim)
+        if (
+            states.is_cuda
+            and states.dtype in _SUPPORTED_DTYPES
+            and states.dim() == 4
+            and can_fuse_head_dim(self.head_dim)
+        ):
+            norm_fwd = type(norm).forward
+            if r3_subsystem_enabled("qk_rel_clip") and getattr(norm_fwd, _IS_INKLING2_L2_CLIP_ATTR, False):
+                return inkling2_l2_clip(states, None, norm.threshold, transpose_bh=True)
+            if r3_subsystem_enabled("v_norm") and _is_plain_unweighted_norm(norm):
+                return inkling2_unweighted_rms_norm(states, norm.eps, transpose_bh=True)
+        return norm(states).transpose(1, 2)
+
+    return forward
+
+
+def _gated_output_projection_forward(upstream):
+    @functools.wraps(upstream)
+    def forward(self, attn_output: torch.Tensor, hidden_states: torch.Tensor) -> torch.Tensor:
+        if (
+            r3_subsystem_enabled("o_gate")
+            and attn_output.is_cuda
+            and hidden_states.is_cuda
+            and attn_output.device == hidden_states.device
+            and attn_output.dtype in _SUPPORTED_DTYPES
+        ):
+            gate_raw = self.gate_proj(hidden_states)
+            if gate_raw.is_cuda and gate_raw.dtype in _SUPPORTED_DTYPES and gate_raw.shape == attn_output.shape:
+                return self.linear(inkling2_sigmoid_gate(attn_output, gate_raw))
+        return upstream(self, attn_output, hidden_states)
+
+    return forward
+
+
 def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> None:
     """One modeling module's copies of the Inkling 2 classes, ``prefix`` naming them (``Inkling2``, ``Inkling2Loop``)."""
 
@@ -916,6 +1246,14 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     conditional_gen = cls("ForConditionalGeneration")
     output_cls = cls("CausalLMOutputWithPast")
     swiglu = cls("SoftcappedSwiGLU")
+    unweighted_norm = cls("UnweightedRMSNorm")
+    l2_clip = cls("L2Clip")
+    scaled_l2_clip = cls("ScaledL2Clip")
+    log_scale = cls("LogScale")
+    log_scaled_l2_clip = cls("LogScaledL2Clip")
+    q_proj = cls("QueryProjection")
+    kv_proj = cls("KeyValueProjection")
+    gated_out = cls("GatedOutputProjection")
     upstream = {
         "relative_distance": modeling.get_relative_distance,
         "relative_position_bias": cls("RelativePositionBias").forward,
@@ -924,6 +1262,14 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
         "softcapped_swiglu": swiglu.forward,
         "causal_lm": causal_lm.forward,
         "conditional_gen": conditional_gen.forward,
+        "unweighted_rms_norm": unweighted_norm.forward,
+        "l2_clip": l2_clip.forward,
+        "scaled_l2_clip": scaled_l2_clip.forward,
+        "log_scale": log_scale.forward,
+        "log_scaled_l2_clip": log_scaled_l2_clip.forward,
+        "query_projection": q_proj.forward,
+        "key_value_projection": kv_proj.forward,
+        "gated_output_projection": gated_out.forward,
     }
     verify_upstream_parameters(
         upstream["relative_distance"], ("inputs_embeds", "cache", "is_sliding"), "_relative_distance_forward"
@@ -947,6 +1293,28 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     verify_upstream_parameters(
         upstream["conditional_gen"], _CONDITIONAL_GENERATION_PARAMETERS, "_conditional_generation_forward"
     )
+    verify_upstream_parameters(
+        upstream["unweighted_rms_norm"], ("self", "hidden_states"), "_unweighted_rms_norm_forward"
+    )
+    verify_upstream_parameters(upstream["l2_clip"], ("self", "hidden_states"), "_l2_clip_forward")
+    verify_upstream_parameters(
+        upstream["scaled_l2_clip"], ("self", "hidden_states", "position_ids"), "_scaled_l2_clip_forward"
+    )
+    verify_upstream_parameters(upstream["log_scale"], ("self", "hidden_states", "position_ids"), "_log_scale_forward")
+    verify_upstream_parameters(
+        upstream["log_scaled_l2_clip"], ("self", "hidden_states", "position_ids"), "_log_scaled_l2_clip_forward"
+    )
+    verify_upstream_parameters(
+        upstream["query_projection"], ("self", "hidden_states", "position_ids"), "_query_projection_forward"
+    )
+    verify_upstream_parameters(
+        upstream["key_value_projection"], _KV_PROJ_PARAMETERS, "_key_value_projection_forward"
+    )
+    verify_upstream_parameters(
+        upstream["gated_output_projection"],
+        ("self", "attn_output", "hidden_states"),
+        "_gated_output_projection_forward",
+    )
     modeling.get_relative_distance = _relative_distance_forward(upstream["relative_distance"])
     patch_layer_forward(block_residual, _block_attention_residual_forward)
     patch_layer_forward(
@@ -959,6 +1327,14 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     patch_layer_forward(swiglu, _softcapped_swiglu_forward(upstream["softcapped_swiglu"]))
     patch_layer_forward(causal_lm, _causal_lm_forward(upstream["causal_lm"], output_cls))
     patch_layer_forward(conditional_gen, _conditional_generation_forward(upstream["conditional_gen"], output_cls))
+    patch_layer_forward(unweighted_norm, _unweighted_rms_norm_forward(upstream["unweighted_rms_norm"]))
+    patch_layer_forward(l2_clip, _l2_clip_forward(upstream["l2_clip"]))
+    patch_layer_forward(scaled_l2_clip, _scaled_l2_clip_forward(upstream["scaled_l2_clip"]))
+    patch_layer_forward(log_scale, _log_scale_forward(upstream["log_scale"]))
+    patch_layer_forward(log_scaled_l2_clip, _log_scaled_l2_clip_forward(upstream["log_scaled_l2_clip"]))
+    patch_layer_forward(q_proj, _query_projection_forward(upstream["query_projection"]))
+    patch_layer_forward(kv_proj, _key_value_projection_forward(upstream["key_value_projection"]))
+    patch_layer_forward(gated_out, _gated_output_projection_forward(upstream["gated_output_projection"]))
     for name in decoder_layers:
         layer = cls(name)
         patch_layer_forward(layer, _decoder_layer_forward(layer.forward))

@@ -666,5 +666,44 @@ def test_batched_relative_flex_cuda_dispatch_matches_eager_with_zero_recompiles(
     torch._dynamo.reset()
 
 
+def test_r3_subsystems_and_patched_norm_predicate(monkeypatch):
+    norm = loop_modeling.Inkling2LoopUnweightedRMSNorm(eps=1e-6)
+    assert inkling2_family._is_plain_unweighted_norm(norm)
+    handle = norm.register_forward_hook(lambda m, i, o: o)
+    try:
+        assert not inkling2_family._is_plain_unweighted_norm(norm)
+    finally:
+        handle.remove()
+
+    assert inkling2_family.r3_subsystem_enabled("o_gate")
+    with inkling2_family.inkling2_r3_subsystems(o_gate=False, router_post=False):
+        assert not inkling2_family.r3_subsystem_enabled("o_gate")
+        assert not inkling2_family.r3_subsystem_enabled("router_post")
+        assert inkling2_family.r3_subsystem_enabled("qk_rel_clip")
+    assert inkling2_family.r3_subsystem_enabled("o_gate")
+
+    with pytest.raises(KeyError):
+        with inkling2_family.inkling2_r3_subsystems(nonexistent=False):
+            pass
+
+    # Verify CudaLike dispatch reaches R3 kernels when enabled and falls back cleanly when disabled
+    cfg = loop_modeling.Inkling2LoopTextConfig(**TINY_INKLING2_LOOP_TEXT)
+    gated = loop_modeling.Inkling2LoopGatedOutputProjection(cfg, cfg.num_attention_heads, cfg.head_dim)
+    a = torch.randn(1, 4, cfg.num_attention_heads * cfg.head_dim).as_subclass(CudaLike)
+    h = torch.randn(1, 4, cfg.hidden_size).as_subclass(CudaLike)
+    seen: list[str] = []
+    with mock.patch.object(
+        inkling2_family,
+        "inkling2_sigmoid_gate",
+        side_effect=lambda x, g: (seen.append("o_gate"), (x.float() * torch.sigmoid(g.float())).to(x.dtype))[1],
+    ):
+        y1 = gated(a, h)
+        assert seen == ["o_gate"]
+        with inkling2_family.inkling2_r3_subsystems(o_gate=False):
+            y2 = gated(a, h)
+        assert seen == ["o_gate"]
+    torch.testing.assert_close(y1.as_subclass(torch.Tensor), y2.as_subclass(torch.Tensor), rtol=1e-5, atol=1e-5)
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

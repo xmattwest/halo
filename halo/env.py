@@ -181,3 +181,9 @@ def is_accelerate_fsdp_launch() -> bool:
 def is_accelerate_launch() -> bool:
     """``accelerate launch`` sets ``ACCELERATE_MIXED_PRECISION`` for every config; torchrun never does."""
     return env_str("ACCELERATE_MIXED_PRECISION") is not None or is_accelerate_fsdp_launch()
+
+
+def fused_peft_lora_enabled() -> bool:
+    """Whether standard single-adapter ``bf16``/``fp16`` PEFT ``Linear`` layers fuse ``addmm_`` forward/backward."""
+    return env_flag("HALO_FUSED_PEFT_LORA", True)
+

@@ -1,11 +1,6 @@
-"""Fused Triton kernels for Inkling 2 and Inkling-2-Mini channel-last short convolutions:
-
-- :func:`short_conv1d`: depthwise causal ``Inkling2[Loop]ShortConvolution`` directly on ``[B, S, D]`` tensors,
-  honoring ``conv_mask`` padding zeroes and ``document_positions`` packed-document boundaries without ``[B, D, S]``
-  transposes, ``fp32`` sequence buffers, or ``torch.nonzero`` host synchronizations.
-- :func:`dynamic_short_conv1d`: per-head dynamic + static ``Inkling2[Loop]DynamicShortConvolution`` directly on
-  ``[B, S, D]`` without ``[B, S, H, K]`` ``unfold`` materialization.
-"""
+"""Fused Triton kernels for Inkling 2 and Inkling-2-Mini channel-last short convolutions (:func:`short_conv1d` and
+:func:`dynamic_short_conv1d`), operating directly on ``[B, S, D]`` while honoring ``conv_mask`` padding zeroes and
+``document_positions`` packed-document boundaries."""
 
 from __future__ import annotations
 
