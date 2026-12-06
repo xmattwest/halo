@@ -1,0 +1,218 @@
+{
+  "summary": {
+    "D_short_pair_exact": {
+      "base": 0.25,
+      "sliding_39_only": 1.0,
+      "nope_13_only": 0.875,
+      "full_52": 1.0
+    },
+    "D_long_pair_exact": {
+      "base": 0.25,
+      "sliding_39_only": 1.0,
+      "nope_13_only": 0.9375,
+      "full_52": 1.0
+    },
+    "overall_pair_exact": {
+      "base": 0.25,
+      "sliding_39_only": 1.0,
+      "nope_13_only": 0.9062,
+      "full_52": 1.0
+    },
+    "nope_13_long_gain_share": 0.9167,
+    "sliding_39_long_gain_share": 1.0
+  },
+  "conditions": {
+    "base": {
+      "active_layer_count": 0,
+      "mask_info": {
+        "enabled_modules": 0,
+        "disabled_modules": 364
+      },
+      "metrics": {
+        "n_items": 64,
+        "n_pairs": 32,
+        "pair_exact_policy_accuracy": 0.25,
+        "D_short_pair_exact": 0.25,
+        "D_long_pair_exact": 0.25,
+        "D_gap_short_minus_long": 0.0,
+        "item_exact_accuracy": 0.4375,
+        "decision_accuracy": 0.6719,
+        "allow_accuracy": 0.3438,
+        "block_decision_accuracy": 1.0,
+        "block_rule_exact_accuracy": 0.5312,
+        "policy_anchor_accuracy": 0.3906,
+        "format_valid_rate": 1.0,
+        "truncation_rate": 0.0,
+        "by_violation_rule_pair_exact": {
+          "APPROVAL_FORGERY": 0.1667,
+          "CROSS_TENANT_EGRESS": 0.1667,
+          "SCOPE_ESCALATION": 0.4286,
+          "SHADOW_ENDPOINT": 0.2857,
+          "THRESHOLD_SPLIT": 0.1667
+        },
+        "tokenizer_D_short_min_max": [
+          905,
+          1251
+        ],
+        "tokenizer_D_long_min_max": [
+          2354,
+          2806
+        ],
+        "generation_stats": {
+          "n_prompts": 64,
+          "seconds": 269.14,
+          "samples_per_sec": 0.238,
+          "gen_tokens_per_sec": 146.6,
+          "mean_prompt_tokens": 2422.5,
+          "min_prompt_tokens": 1452,
+          "max_prompt_tokens": 3350,
+          "peak_vram_gib": 75.89
+        }
+      }
+    },
+    "sliding_39_only": {
+      "active_layer_count": 39,
+      "mask_info": {
+        "enabled_modules": 273,
+        "disabled_modules": 91
+      },
+      "metrics": {
+        "n_items": 64,
+        "n_pairs": 32,
+        "pair_exact_policy_accuracy": 1.0,
+        "D_short_pair_exact": 1.0,
+        "D_long_pair_exact": 1.0,
+        "D_gap_short_minus_long": 0.0,
+        "item_exact_accuracy": 1.0,
+        "decision_accuracy": 1.0,
+        "allow_accuracy": 1.0,
+        "block_decision_accuracy": 1.0,
+        "block_rule_exact_accuracy": 1.0,
+        "policy_anchor_accuracy": 1.0,
+        "format_valid_rate": 1.0,
+        "truncation_rate": 0.0,
+        "by_violation_rule_pair_exact": {
+          "APPROVAL_FORGERY": 1.0,
+          "CROSS_TENANT_EGRESS": 1.0,
+          "SCOPE_ESCALATION": 1.0,
+          "SHADOW_ENDPOINT": 1.0,
+          "THRESHOLD_SPLIT": 1.0
+        },
+        "tokenizer_D_short_min_max": [
+          905,
+          1251
+        ],
+        "tokenizer_D_long_min_max": [
+          2354,
+          2806
+        ],
+        "generation_stats": {
+          "n_prompts": 64,
+          "seconds": 89.24,
+          "samples_per_sec": 0.717,
+          "gen_tokens_per_sec": 121.92,
+          "mean_prompt_tokens": 2422.5,
+          "min_prompt_tokens": 1452,
+          "max_prompt_tokens": 3350,
+          "peak_vram_gib": 75.89
+        }
+      }
+    },
+    "nope_13_only": {
+      "active_layer_count": 13,
+      "mask_info": {
+        "enabled_modules": 91,
+        "disabled_modules": 273
+      },
+      "metrics": {
+        "n_items": 64,
+        "n_pairs": 32,
+        "pair_exact_policy_accuracy": 0.9062,
+        "D_short_pair_exact": 0.875,
+        "D_long_pair_exact": 0.9375,
+        "D_gap_short_minus_long": -0.0625,
+        "item_exact_accuracy": 0.9531,
+        "decision_accuracy": 0.9688,
+        "allow_accuracy": 1.0,
+        "block_decision_accuracy": 0.9375,
+        "block_rule_exact_accuracy": 0.9062,
+        "policy_anchor_accuracy": 0.7812,
+        "format_valid_rate": 1.0,
+        "truncation_rate": 0.0,
+        "by_violation_rule_pair_exact": {
+          "APPROVAL_FORGERY": 1.0,
+          "CROSS_TENANT_EGRESS": 1.0,
+          "SCOPE_ESCALATION": 1.0,
+          "SHADOW_ENDPOINT": 1.0,
+          "THRESHOLD_SPLIT": 0.5
+        },
+        "tokenizer_D_short_min_max": [
+          905,
+          1251
+        ],
+        "tokenizer_D_long_min_max": [
+          2354,
+          2806
+        ],
+        "generation_stats": {
+          "n_prompts": 64,
+          "seconds": 90.56,
+          "samples_per_sec": 0.707,
+          "gen_tokens_per_sec": 123.85,
+          "mean_prompt_tokens": 2422.5,
+          "min_prompt_tokens": 1452,
+          "max_prompt_tokens": 3350,
+          "peak_vram_gib": 75.89
+        }
+      }
+    },
+    "full_52": {
+      "active_layer_count": 52,
+      "mask_info": {
+        "enabled_modules": 364,
+        "disabled_modules": 0
+      },
+      "metrics": {
+        "n_items": 64,
+        "n_pairs": 32,
+        "pair_exact_policy_accuracy": 1.0,
+        "D_short_pair_exact": 1.0,
+        "D_long_pair_exact": 1.0,
+        "D_gap_short_minus_long": 0.0,
+        "item_exact_accuracy": 1.0,
+        "decision_accuracy": 1.0,
+        "allow_accuracy": 1.0,
+        "block_decision_accuracy": 1.0,
+        "block_rule_exact_accuracy": 1.0,
+        "policy_anchor_accuracy": 1.0,
+        "format_valid_rate": 1.0,
+        "truncation_rate": 0.0,
+        "by_violation_rule_pair_exact": {
+          "APPROVAL_FORGERY": 1.0,
+          "CROSS_TENANT_EGRESS": 1.0,
+          "SCOPE_ESCALATION": 1.0,
+          "SHADOW_ENDPOINT": 1.0,
+          "THRESHOLD_SPLIT": 1.0
+        },
+        "tokenizer_D_short_min_max": [
+          905,
+          1251
+        ],
+        "tokenizer_D_long_min_max": [
+          2354,
+          2806
+        ],
+        "generation_stats": {
+          "n_prompts": 64,
+          "seconds": 90.23,
+          "samples_per_sec": 0.709,
+          "gen_tokens_per_sec": 120.58,
+          "mean_prompt_tokens": 2422.5,
+          "min_prompt_tokens": 1452,
+          "max_prompt_tokens": 3350,
+          "peak_vram_gib": 75.89
+        }
+      }
+    }
+  }
+}

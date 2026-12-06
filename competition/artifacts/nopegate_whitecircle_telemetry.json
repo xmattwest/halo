@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "region": "us",
+  "checklist_ids": [
+    "1e013852-ac20-4aa7-8a1e-af09e5bb8e2d",
+    "c56dac4d-a302-4380-a29d-ffdbf348668c",
+    "665b7efd-2a25-4651-b5fb-b3b63d4c17c6",
+    "e709698c-5d5d-470a-bbaf-fb808fc3563c",
+    "a299e96e-b411-474b-9822-29a46fa84385",
+    "65265e74-0684-4985-921a-101379204fbc"
+  ],
+  "scorer_summary": {
+    "rows": 128,
+    "wc_calls": 768,
+    "wc_scored": 768,
+    "wc_errors": 0,
+    "wc_flagged": 0,
+    "dry_run": false,
+    "output_jsonl": "/tmp/wc-meta-work/stage2_offline_grpo_wc_fused.jsonl"
+  },
+  "wall_seconds": 876.45
+}
