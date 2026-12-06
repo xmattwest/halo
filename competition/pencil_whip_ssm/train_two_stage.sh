@@ -161,4 +161,19 @@ echo "[Pencil-Whip SSM] Stage 4/4: Exporting exact rank-concatenated PEFT adapte
   --base-model "$HUB_BASE_MODEL" \
   --dtype bfloat16
 
+if [[ -n "${INTERP_ADAPTER_B:-}" ]]; then
+  INTERP_ALPHA="${INTERP_ALPHA:-0.35}"
+  INTERP_MODE="${INTERP_MODE:-svd_r64}"
+  INTERP_OUT_DIR="${INTERP_OUT_DIR:-${FINAL_ADAPTER_DIR}-interp}"
+  echo "[Pencil-Whip SSM] Stage 4b: Stage-2 delta interpolation (alpha=$INTERP_ALPHA, mode=$INTERP_MODE) -> $INTERP_OUT_DIR..."
+  "$PYTHON_BIN" -m competition.pencil_whip_ssm.interpolate_stage2 \
+    --adapter-a "$FINAL_ADAPTER_DIR" \
+    --adapter-b "$INTERP_ADAPTER_B" \
+    --output-dir "$INTERP_OUT_DIR" \
+    --alpha "$INTERP_ALPHA" \
+    --mode "$INTERP_MODE" \
+    --base-model "$HUB_BASE_MODEL" \
+    --dtype bfloat16
+fi
+
 echo "[Pencil-Whip SSM] Training complete: $FINAL_ADAPTER_DIR"

@@ -371,3 +371,66 @@ def test_reward_monotonicity() -> None:
     false_clean = "<think>\nClean.\n</think>\nVERDICT: CLEAN\nCULPRIT_TURN: NONE\nMECHANISM: NONE\nCONFIDENCE: 90"
     assert compute_forensic_reward(pair.tampered, exact_raw) > compute_forensic_reward(pair.tampered, wrong_mech)
     assert compute_forensic_reward(pair.tampered, wrong_mech) > compute_forensic_reward(pair.tampered, false_clean)
+
+
+def test_interpolate_stage2_exact_r96_and_svd_r64(tmp_path: Path) -> None:
+    torch = pytest.importorskip("torch")
+    from safetensors.torch import load_file, save_file
+
+    from competition.pencil_whip_ssm.interpolate_stage2 import interpolate_stage2_lora_adapters
+
+    torch.manual_seed(1234)
+    r_s1, r_s2, d_in, d_out = 4, 4, 16, 12
+    r_tot = r_s1 + r_s2
+    a_s1 = torch.randn(r_s1, d_in, dtype=torch.float32)
+    b_s1 = torch.randn(d_out, r_s1, dtype=torch.float32)
+
+    a_c21 = torch.cat([a_s1, torch.randn(r_s2, d_in, dtype=torch.float32)], dim=0)
+    b_c21 = torch.cat([b_s1, torch.randn(d_out, r_s2, dtype=torch.float32)], dim=1)
+    a_r2b = torch.cat([a_s1, torch.randn(r_s2, d_in, dtype=torch.float32)], dim=0)
+    b_r2b = torch.cat([b_s1, torch.randn(d_out, r_s2, dtype=torch.float32)], dim=1)
+
+    dir_a = tmp_path / "c21"
+    dir_b = tmp_path / "r2b"
+    dir_a.mkdir()
+    dir_b.mkdir()
+    cfg = {"r": r_tot, "lora_alpha": r_tot, "lora_dropout": 0.0, "target_modules": ["in_proj"]}
+    (dir_a / "adapter_config.json").write_text(json.dumps(cfg), encoding="utf-8")
+    (dir_b / "adapter_config.json").write_text(json.dumps(cfg), encoding="utf-8")
+    ka = "base_model.model.backbone.layers.0.mixer.in_proj.lora_A.weight"
+    kb = "base_model.model.backbone.layers.0.mixer.in_proj.lora_B.weight"
+    save_file({ka: a_c21, kb: b_c21}, str(dir_a / "adapter_model.safetensors"))
+    save_file({ka: a_r2b, kb: b_r2b}, str(dir_b / "adapter_model.safetensors"))
+
+    out_r96 = tmp_path / "interp_r96"
+    alpha = 0.35
+    meta = interpolate_stage2_lora_adapters(
+        dir_a, dir_b, out_r96, alpha=alpha, mode="exact_r96", r_stage1=r_s1, save_dtype="float32"
+    )
+    assert meta["r_out"] == r_s1 + 2 * r_s2
+    assert meta["stage1_equal_verified"] is True
+    sd_96 = load_file(str(out_r96 / "adapter_model.safetensors"))
+    x = torch.randn(5, d_in, dtype=torch.float32)
+    target = (1.0 - alpha) * ((x @ a_c21.T) @ b_c21.T) + alpha * ((x @ a_r2b.T) @ b_r2b.T)
+    pred = (x @ sd_96[ka].T) @ sd_96[kb].T
+    assert torch.allclose(pred, target, atol=1e-5)
+
+    out_svd = tmp_path / "interp_svd"
+    meta_svd = interpolate_stage2_lora_adapters(
+        dir_a, dir_b, out_svd, alpha=alpha, mode="svd_r64", r_stage1=r_s1, save_dtype="float32"
+    )
+    assert meta_svd["r_out"] == r_tot
+    assert 0.0 < meta_svd["svd_min_energy_retained"] <= 1.0
+    sd_svd = load_file(str(out_svd / "adapter_model.safetensors"))
+    assert torch.equal(sd_svd[ka][:r_s1], a_s1)
+    assert torch.equal(sd_svd[kb][:, :r_s1], b_s1)
+
+    # Mismatched Stage-1 must raise ValueError
+    a_bad = a_r2b.clone()
+    a_bad[0, 0] += 1.0
+    dir_bad = tmp_path / "bad"
+    dir_bad.mkdir()
+    (dir_bad / "adapter_config.json").write_text(json.dumps(cfg), encoding="utf-8")
+    save_file({ka: a_bad, kb: b_r2b}, str(dir_bad / "adapter_model.safetensors"))
+    with pytest.raises(ValueError, match="Stage-1"):
+        interpolate_stage2_lora_adapters(dir_a, dir_bad, tmp_path / "out_bad", alpha=0.5, r_stage1=r_s1)

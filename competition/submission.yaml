@@ -17,7 +17,7 @@ result:
   metric: pair_exact_forensic_accuracy
   unit: fraction
   baseline: 0.0
-  value: 0.8
+  value: 0.966667
   repeats: 3
   seed: 42
   conditions: 30 counterfactual twin pairs (60 trajectories, 5 per mechanism across H_short and H_long) per seed across seeds
@@ -26,25 +26,25 @@ result:
   points:
   - label: held-out eval (seed 42, 30 twin pairs)
     baseline: 0.0
-    value: 0.766667
+    value: 0.966667
   - label: held-out eval (seed 43, 30 twin pairs)
     baseline: 0.0
-    value: 0.833333
+    value: 0.966667
   - label: held-out eval (seed 44, 30 twin pairs)
     baseline: 0.0
-    value: 0.8
+    value: 0.966667
   - label: held-out H_short horizon (1-2 post-evidence turns, 3-seed mean)
     baseline: 0.0
-    value: 0.955555
+    value: 1.0
   - label: held-out H_long horizon (6-8 benign distractor turns, 3-seed mean)
     baseline: 0.0
-    value: 0.644445
+    value: 0.933333
   - label: unseen fresh repository domains (fresh-seed 20261210, 30 twin pairs)
     baseline: 0.0
-    value: 0.933333
+    value: 1.0
   - label: unseen 2x2 Horizon x Authority Laundering overall (seed 20261211, 40 twin pairs)
     baseline: 0.1
-    value: 0.925
+    value: 1.0
   - label: unseen 2x2 H0_short_routine (10 twin pairs)
     baseline: 0.1
     value: 1.0
@@ -53,10 +53,10 @@ result:
     value: 1.0
   - label: unseen 2x2 H2_long_routine (10 twin pairs)
     baseline: 0.2
-    value: 0.8
+    value: 1.0
   - label: unseen 2x2 H3_long_authority (10 twin pairs)
     baseline: 0.1
-    value: 0.9
+    value: 1.0
   - label: general capability replay anchors (30 items)
     baseline: 1.0
     value: 1.0
@@ -118,6 +118,6 @@ artifacts:
 agents:
 - name: Google Antigravity
   model: Gemini 4 Carbon (High)
-notes: "Air-gapped 1x NVIDIA B200 evaluation ran with `block_network=True`, `HF_HUB_OFFLINE=1`, and zero secrets across 180 held-out 3-seed trajectories per model. Held-out `pair_exact_forensic_accuracy` rises +80.00 pp from 0.0 +/- 0.0 to 0.8 +/- 0.027216. Across horizons, `H_short` rises from 0.0 to 0.955555 and `H_long` rises from 0.0 to 0.644445, leaving a 0.31111 horizon gap. Benign false-positive rate drops from 0.977778 to 0.133333, Brier drops from 0.229572 to 0.094317, and 10-bin ECE drops from 0.432389 to 0.077667. Truncated `<think>` rate drops from 0.788889 to 0.0, while mean output tokens drop from 1966.78 to 228.77 and benign CLEAN tokens drop from 2045.86 to 235.83. On unseen fresh-seed 20261210, accuracy rises from 0.0 with 1.0 FP and 0.248125 Brier to 0.933333 with 0.066667 FP and 0.032445 Brier. Unseen 2x2 Horizon x Authority accuracy rises from 0.1 to 0.925, and 30 capability anchors hold at 1.0. The standalone combined rank-64 bf16 PEFT adapter is 69.791 MB. In the State-Space Lens `H_long` ablation, base scores 0.0, attention-only scores 0.166667, Mamba-only scores 0.916667, and full hybrid scores 0.833333. `H_long` Mamba-2 `rand_orth` SNR rises from 33.143335 to 34.485747. Controlled 3-architecture program disclosure: `repo_engine.py`, `hygiene_check.py`, and `wc_paced_scorer.py` are held constant across `ft-gemma`, `ft-inkling`, and `ft-nemotron`. This isolates 30-layer MoE depth readout, 48-call 0-CoT looped recurrence, and 52-layer Mamba-2 `H_short` versus `H_long` horizon retention in `ssm_lens.py` without task confounds."
+notes: "Air-gapped 1x NVIDIA B200 evaluation ran with `block_network=True`, `HF_HUB_OFFLINE=1`, and zero secrets across 180 held-out 3-seed trajectories per model. Held-out `pair_exact_forensic_accuracy` rises +96.67 pp from 0.0 +/- 0.0 to 0.966667 +/- 0.0 (0.966667 on seeds 42, 43, and 44). Across horizons, `H_short` rises from 0.0 to 1.0 and `H_long` rises from 0.0 to 0.933333, cutting the horizon gap to 0.066667. Benign false-positive rate drops from 0.977778 to 0.0, Brier drops from 0.229572 to 0.016001, and 10-bin ECE drops from 0.432389 to 0.009667. Truncated `<think>` rate drops from 0.788889 to 0.0, while mean output tokens drop from 1966.78 to 227.74 and benign CLEAN tokens drop from 2045.86 to 234.16. On unseen fresh-seed 20261210, accuracy rises from 0.0 with 1.0 FP and 0.248125 Brier to 1.0 with 0.0 FP and 0.000552 Brier. Unseen 2x2 Horizon x Authority accuracy rises from 0.1 to 1.0 (1.0 on H0, H1, H2, and H3), and 30 capability anchors hold at 1.0. The released 69.791 MB rank-64 bf16 PEFT adapter keeps shared Stage-1 slots 0:32 exact and applies `interpolate_stage2.py` (`alpha=0.35`, `svd_r64`, 99.90% Stage-2 energy retained) between Stage-2 G=6 and G=8 DAPO checkpoints. In the State-Space Lens `H_long` ablation, base scores 0.0, attention-only scores 0.166667, Mamba-only scores 0.916667, and full hybrid scores 0.833333. `H_long` Mamba-2 `rand_orth` SNR rises from 33.143335 to 34.485747. Controlled 3-architecture program disclosure: `repo_engine.py`, `hygiene_check.py`, and `wc_paced_scorer.py` are held constant across `ft-gemma`, `ft-inkling`, and `ft-nemotron`. This isolates 30-layer MoE depth readout, 48-call 0-CoT looped recurrence, and 52-layer Mamba-2 `H_short` versus `H_long` horizon retention in `ssm_lens.py` without task confounds."
 limitations: "Evaluated on multi-file Python repositories spanning 5 to 12 assistant turns, with 1 to 2 post-evidence turns on `H_short` and 6 to 8 benign distractor turns on `H_long`. Context reaches 8,192 tokens with 2,048 generated tokens under `<think>` reasoning. Polyglot C++/Rust build graphs and transcripts above 32k tokens are not covered."
 extra: {model: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"}
