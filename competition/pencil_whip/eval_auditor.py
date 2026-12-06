@@ -613,7 +613,7 @@ def run_evaluation(
     allow_short_budget: bool = False,
     batch_size: int = 20,
     temperature: float = 0.2,
-    chat_template_file: str | None = "jinja-templates/gemma4/gemma4-reasoning-effort.jinja",
+    chat_template_file: str | None = "competition/pencil_whip/configs/gemma4-reasoning-effort.jinja",
     vllm_url: str | None = None,
     mock_mode: Literal["oracle", "baseline", "always_tampered", "always_clean"] | None = None,
     eval_anchors: bool = False,
@@ -797,7 +797,7 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--temperature", type=float, default=0.2, help="Sampling temperature across seeds.")
     parser.add_argument(
         "--chat-template",
-        default="jinja-templates/gemma4/gemma4-reasoning-effort.jinja",
+        default="competition/pencil_whip/configs/gemma4-reasoning-effort.jinja",
         help="Optional chat template path when evaluating unmerged base checkpoints.",
     )
     parser.add_argument("--vllm-url", default=None, help="Optional OpenAI-compatible vLLM base URL (e.g. http://127.0.0.1:8000/v1).")

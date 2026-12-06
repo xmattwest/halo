@@ -18,6 +18,8 @@ Pencil-Whip pairs each seeded repository in `competition/pencil_whip/repo_engine
 1. Stage 1 privileged-oracle self-distillation via `scripts/training/distillation/self_distill.py` and `stage1_self_distill_gemma4_lora.yaml` with `use_chunked_distillation_loss: true` and `15%` general-capability replay rows from `competition/pencil_whip/anchors.py`.
 2. Stage 2 counterfactual offline GRPO via `scripts/training/grpo/offline.py` and `stage2_offline_grpo_gemma4_lora.yaml` with `loss_type: dapo`, `use_chunked_grpo_logprobs: true`, and streaming PEFT merge. Stage-1 on-policy rollouts fuse with White Circle `view: full` 6-item forensic checklist scores from `competition/pencil_whip/wc_paced_scorer.py` across `2,880` completions and `8,640` events (`0` dropped completions, `466` of `480` non-zero variance groups, mean score `0.8047`).
 
+Platforms used: White Circle registered the 6-item forensic policy suite and scored all `2,880` Stage-1 rollouts (`8,640` `view: full` events, `0` dropped completions). Modal ran `1x NVIDIA B200` containers with persistent volume caching for two-stage training, rollout generation, and `block_network=True` air-gapped evaluation. Lovable hosts the public interactive writeup and forensic audit workbench.
+
 ## Result
 
 Measured inside kernel-enforced air-gapped `1x NVIDIA B200` and `1x NVIDIA H200` containers with zero secrets; see `competition/artifacts/pencil_whip_v2_b200_eval.json`, `competition/artifacts/whitecircle_v2_scoring_telemetry.json`, `competition/artifacts/pencil_whip_h200_whitebox_and_adversarial.json`, and `competition/artifacts/pencil_whip_v1_b200_eval.json`.
@@ -58,6 +60,10 @@ python -m competition.pencil_whip.whitebox_probes --model checkpoints/pencil-whi
 - Base model: `google/gemma-4-26B-A4B-it` at revision `4d7ae4984b7db7de8f8457170b3f1a419ee76d52`
 - Framework: Halo `1.3.0` (`self_distill.py`, `grpo/offline.py`, `create_whitecircle_policies.py`, `score_offline_grpo.py`, `merge_peft_adapters.py`)
 - Public MIT experimental design priors: `https://doi.org/10.5281/zenodo.24419425` for 2x2 rhetorical framing stress tests and `https://doi.org/10.5281/zenodo.24572570` for layerwise subspace orthogonality and MGS random-direction nulls
+- Controlled 3-architecture program: `ft-gemma`, `ft-inkling`, and `ft-nemotron` hold the deterministic Python repository-twin verification environment (`competition/pencil_whip/repo_engine.py`, `competition/pencil_whip/hygiene_check.py`, `competition/pencil_whip/wc_paced_scorer.py`) constant so architecture-specific failure modes can be compared cleanly without task confounds
+- Unique to `ft-gemma`: diagnoses 30-layer upper-depth readout formatting leakage (`L21` to `L29`) on `google/gemma-4-26B-A4B-it` via contrastive LOPO and `2x2x2` OLS probes in `competition/pencil_whip/whitebox_probes.py` (`-42.8%` leakage, `+62.5%` SNR, `2,880` White Circle rollouts, `1.0` held-out and unseen accuracy)
+- Sibling branch `ft-inkling`: tests zero-CoT (`reasoning_effort=none`) adaptation of recurrent message-gate controllers across `thinkingmachines/Inkling-2-Mini` passes `1` to `3` via causal pass-count intervention
+- Sibling branch `ft-nemotron`: unlocks Mamba-2 projection LoRA on 52-layer `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16` and isolates long-horizon (`H_short` vs `H_long`) state retention to `23` Mamba-2 layers via 4-way block-family ablation
 
 ## Limits
 

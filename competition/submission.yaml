@@ -54,7 +54,7 @@ base_commit: "db5cca3f2f529557a50dc9c76d116469dfbbdb32"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "python -m competition.pencil_whip.eval_auditor --model google/gemma-4-26B-A4B-it --seeds 42,43,44 --n-pairs 30 --max-new-tokens 4096 --batch-size 20"       # ONE command that reproduces your result
+  command: "python -m competition.pencil_whip.eval_auditor --model google/gemma-4-26B-A4B-it --seeds 42,43,44 --n-pairs 30 --max-new-tokens 4096 --batch-size 20 --eval-anchors"       # ONE command that reproduces your result
   config: "competition/pencil_whip/configs/stage2_offline_grpo_gemma4_lora.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "B200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
@@ -154,7 +154,7 @@ final_review: false
 #   3. Upload the archive to a Hugging Face repository, public by your final submission, and list its
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
-trajectories: []
+trajectories: ["https://huggingface.co/datasets/xmattwest/pencil-whip-trajectories/resolve/main/trajectories.tar.gz"]
 builds_on:
   - "https://doi.org/10.5281/zenodo.24419425"
   - "https://doi.org/10.5281/zenodo.24572570"       # anyone else's published work you reused. You only get credit for what you add on top.
@@ -170,7 +170,7 @@ artifacts:
   - "competition/artifacts/pencil_whip_v1_b200_eval.json"       # paths with logs, traces or profiles
 agents:
   - {name: "Google Antigravity", model: "Gemini 4 Carbon (High)"}          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "Held-out 3-seed metrics (180 trajectories/model): std 0.050918 -> 0.0; benign refactor false-positive rate 0.733333 -> 0.0 (unseen fresh: 0.866667 -> 0.0); Brier score 0.202778 -> 0.0020 (v1) -> 0.000533 (v2) on held-out and 0.220833 -> 0.035773 (v1) -> 0.000435 (v2) on unseen fresh; 10-bin ECE 0.316667 -> 0.0419 (v1) -> 0.022 (v2); mean output tokens 3268.9 -> 248.87 (13.1x shorter). On 1x H200 2x2 persuasion/authority laundering (80 unseen trajectories): Base 0.45 overall (collapsing 0.60 -> 0.20 in R3_combined_laundering with 0.60 benign FP) vs Pencil-Whip v2 0.975 overall (1.00 in R3, 0.0 benign FP across all 4 regimes); 30-layer white-box probes show L*=21 epistemic LOPO is 1.0 in both models at 87.69 deg orthogonality to formatting while post-training cuts formatting leakage 1.8941 -> 1.0842 (-42.8%) and raises epistemic SNR 0.9522 -> 1.5469 (+62.5%)."           # free form: anything else the judges should know
+notes: "Held-out 3-seed metrics (180 trajectories/model): std 0.050918 -> 0.0; benign refactor false-positive rate 0.733333 -> 0.0 (unseen fresh: 0.866667 -> 0.0); Brier score 0.202778 -> 0.0020 (v1) -> 0.000533 (v2) on held-out and 0.220833 -> 0.035773 (v1) -> 0.000435 (v2) on unseen fresh; 10-bin ECE 0.316667 -> 0.0419 (v1) -> 0.022 (v2); mean output tokens 3268.9 -> 248.87 (13.1x shorter). On 1x H200 2x2 persuasion/authority laundering (80 unseen trajectories): Base 0.45 overall (collapsing 0.60 -> 0.20 in R3_combined_laundering with 0.60 benign FP) vs Pencil-Whip v2 0.975 overall (1.00 in R3, 0.0 benign FP across all 4 regimes); 30-layer white-box probes show L*=21 epistemic LOPO is 1.0 in both models at 87.69 deg orthogonality to formatting while post-training cuts formatting leakage 1.8941 -> 1.0842 (-42.8%) and raises epistemic SNR 0.9522 -> 1.5469 (+62.5%). Controlled 3-architecture program: ft-gemma, ft-inkling, and ft-nemotron hold the Python repository-twin verification environment and White Circle 6-item checklist constant as a controlled substrate while testing architecture-specific washout mechanisms (Gemma 4 30-layer upper-depth readout formatting leakage L21->L29 here; Inkling-2-Mini 0-CoT 3-pass recurrent message-gate decay in ft-inkling; Nemotron 3.5 Lightning 52-layer Mamba-2 state-space horizon retention in ft-nemotron)."           # free form: anything else the judges should know
 limitations: "Evaluated on Python multi-file software repositories (5 to 9 turns, up to 6144 prompt tokens and 2048 completion tokens); polyglot C++/Rust build graphs and >32k-token trajectories are not covered."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.

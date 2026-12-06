@@ -167,7 +167,7 @@ def build_pencil_whip_datasets(
     rollout_vllm_url: str | None = None,
     rollout_group_size: int = 8,
     rollout_max_new_tokens: int = 2048,
-    chat_template_file: str | None = "jinja-templates/gemma4/gemma4-reasoning-effort.jinja",
+    chat_template_file: str | None = "competition/pencil_whip/configs/gemma4-reasoning-effort.jinja",
 ) -> dict[str, Any]:
     """Write Stage-1 self-distill and Stage-2 offline-GRPO JSONL files and return dataset summary stats."""
     if not (0.0 <= anchor_fraction < 0.5):

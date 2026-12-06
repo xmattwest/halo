@@ -1,11 +1,11 @@
 # Stage 2: Offline GRPO with Counterfactual Contrast Groups + Chunked Logprobs on Merged Stage-1 Gemma-4-26B-A4B
-# Launch: torchrun --standalone --nproc_per_node=4 scripts/training/grpo/offline.py competition/pencil_whip/configs/stage2_offline_grpo_gemma4_lora.yaml
+# Launch: torchrun --standalone --nproc_per_node=1 scripts/training/grpo/offline.py competition/pencil_whip/configs/stage2_offline_grpo_gemma4_lora.yaml
 
 model_name_or_path: checkpoints/pencil_whip-stage1-merged
 attn_implementation: sdpa
 moe_balancing: none
 
-chat_template: jinja-templates/gemma4/gemma4-reasoning-effort.jinja
+chat_template: competition/pencil_whip/configs/gemma4-reasoning-effort.jinja
 force_chat_template: true
 reasoning_effort_field: reasoning_effort
 pad_token: <pad>
@@ -15,7 +15,7 @@ dataset:
 test_size: 0.05
 
 # --- Parallelism ---
-expert_parallel_size: 4
+expert_parallel_size: 1
 
 # --- Offline GRPO ---
 loss_type: dapo

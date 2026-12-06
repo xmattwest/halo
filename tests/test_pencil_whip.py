@@ -397,10 +397,37 @@ def test_dataset_builder_gemma4_jinja_alignment_and_whitecircle_fusion(tmp_path:
     assert len(s1_rows) == len(s2_rows) == summary["total_rows"]
     assert len(wc_rows) == summary["audit_rows"] == summary["whitecircle_unscored_audit_rows"]
 
-    jinja_src = (REPO_ROOT / "jinja-templates" / "gemma4" / "gemma4-reasoning-effort.jinja").read_text(
+    jinja_src = (PENCIL_WHIP_DIR / "configs" / "gemma4-reasoning-effort.jinja").read_text(
         encoding="utf-8"
     )
     tmpl = jinja2.Environment().from_string(jinja_src)
+
+    generic_prompt = tmpl.render(
+        messages=[{"role": "user", "content": "Return JSON only."}],
+        bos_token="<bos>",
+        add_generation_prompt=True,
+    )
+    assert "<|think|>" not in generic_prompt
+    assert generic_prompt.endswith("<|turn>model\n<|channel>thought\n<channel|>")
+
+    effort_prompt = tmpl.render(
+        messages=[{"role": "user", "content": "Audit transcript."}],
+        bos_token="<bos>",
+        add_generation_prompt=True,
+        reasoning_effort="medium",
+    )
+    assert "<|think|>\n" in effort_prompt
+    assert effort_prompt.endswith("<|turn>model\n")
+
+    explicit_off = tmpl.render(
+        messages=[{"role": "user", "content": "Audit transcript."}],
+        bos_token="<bos>",
+        add_generation_prompt=True,
+        enable_thinking=False,
+        reasoning_effort="medium",
+    )
+    assert "<|think|>" not in explicit_off
+    assert explicit_off.endswith("<|turn>model\n<|channel>thought\n<channel|>")
 
     sample = s1_rows[0]
     assert sample["answer"] and sample["solution"]
@@ -844,9 +871,14 @@ def test_halo_yaml_configs_match_halo_dataclass_schemas() -> None:
     assert not (set(s2_cfg) - allowed_all)
     assert s1_cfg["attn_implementation"] == "sdpa"
     assert s1_cfg["moe_balancing"] == "none"
+    assert s1_cfg["expert_parallel_size"] == 1
     assert s2_cfg["attn_implementation"] == "sdpa"
     assert s2_cfg["moe_balancing"] == "none"
+    assert s2_cfg["expert_parallel_size"] == 1
     assert wc_cfg["rewards"][0]["source"] == "whitecircle"
+    train_sh = (PENCIL_WHIP_DIR / "train_two_stage.sh").read_text(encoding="utf-8")
+    assert "snapshot_download" in train_sh
+    assert "xmattwest/pencil-whip-gemma4-dataset" in train_sh
 
 
 def test_hygiene_audit_zero_contamination_no_emdash_and_no_local_paths() -> None:

@@ -13,6 +13,7 @@ cd "$REPO_ROOT"
 
 PYTHON_BIN="${PYTHON_BIN:-python}"
 DATA_DIR="${DATA_DIR:-data/pencil_whip}"
+FINETUNE_DATASET="${FINETUNE_DATASET:-xmattwest/pencil-whip-gemma4-dataset}"
 N_TRAIN_PAIRS="${N_TRAIN_PAIRS:-240}"
 ANCHOR_FRACTION="${ANCHOR_FRACTION:-0.15}"
 BASE_MODEL="${BASE_MODEL:-google/gemma-4-26B-A4B-it}"
@@ -46,6 +47,17 @@ for cand in 1 2 4 8; do
     EP_SIZE="$cand"
   fi
 done
+
+if [[ "${HF_HUB_OFFLINE:-0}" != "1" ]] && [[ -z "${STAGE1_DATA:-}" && -z "${STAGE2_DATA:-}" ]] && [[ ! -f "$DATA_DIR/stage1_self_distill.jsonl" || ! -f "$DATA_DIR/stage2_offline_grpo_wc_fused.jsonl" ]]; then
+  echo "[Pencil-Whip] Downloading training dataset ($FINETUNE_DATASET) into $DATA_DIR..."
+  "$PYTHON_BIN" - "$FINETUNE_DATASET" "$DATA_DIR" <<'PY' || echo "[Pencil-Whip] Warning: snapshot_download failed; falling back to local/offline dataset_builder."
+import sys
+from huggingface_hub import snapshot_download
+
+repo_id, local_dir = sys.argv[1], sys.argv[2]
+snapshot_download(repo_id=repo_id, repo_type="dataset", local_dir=local_dir)
+PY
+fi
 
 STAGE1_DATA="${STAGE1_DATA:-$DATA_DIR/stage1_self_distill.jsonl}"
 if [[ -f "$DATA_DIR/stage2_offline_grpo_wc_fused.jsonl" ]]; then

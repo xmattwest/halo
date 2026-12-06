@@ -936,7 +936,7 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--adapter", default=None, help="Optional PEFT LoRA adapter directory.")
     parser.add_argument(
         "--chat-template",
-        default="jinja-templates/gemma4/gemma4-reasoning-effort.jinja",
+        default="competition/pencil_whip/configs/gemma4-reasoning-effort.jinja",
         help="Chat template path for rendering audit prompts.",
     )
     parser.add_argument("--n-pairs-per-concept", type=int, default=16, help="Minimal pairs per concept (default: 16 -> 48 pairs).")

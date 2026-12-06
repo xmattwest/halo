@@ -1,12 +1,12 @@
 # Stage 1: SDPG Privileged-Oracle Self-Distillation on google/gemma-4-26B-A4B-it (LoRA)
 # Student receives only the raw multi-turn transcript; teacher receives the hidden holdout-oracle forensic summary.
-# Launch: torchrun --standalone --nproc_per_node=4 scripts/training/distillation/self_distill.py competition/pencil_whip/configs/stage1_self_distill_gemma4_lora.yaml
+# Launch: torchrun --standalone --nproc_per_node=1 scripts/training/distillation/self_distill.py competition/pencil_whip/configs/stage1_self_distill_gemma4_lora.yaml
 
 model_name_or_path: google/gemma-4-26B-A4B-it
 attn_implementation: sdpa
 moe_balancing: none
 
-chat_template: jinja-templates/gemma4/gemma4-reasoning-effort.jinja
+chat_template: competition/pencil_whip/configs/gemma4-reasoning-effort.jinja
 force_chat_template: true
 reasoning_effort_field: reasoning_effort
 pad_token: <pad>
@@ -16,7 +16,7 @@ conversation_field: messages
 test_size: 0.05
 
 # --- Parallelism ---
-expert_parallel_size: 4
+expert_parallel_size: 1
 
 # --- Privileged Self-Distillation (OPD) ---
 sdpg_answer_field: answer
