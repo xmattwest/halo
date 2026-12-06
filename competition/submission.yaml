@@ -31,10 +31,10 @@ track: "opt-mistral"
 partner_tracks: ["modal", "lovable"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Native C99 Snappy Parquet reader, Tekken BPE encoder, and 64-ary BFD packer: 22.41x tokenization and 20.42x data processing on 16 CPUs"
+title: "Modular C99 L2-cached Snappy reader, CRC32/AVX2 Tekken BPE encoder, and fused slab BFD packer: 34.62x tokenization and 29.35x data processing on 16 CPUs"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "Adds a cold-compiled 4-unit C99 pipeline (halo/data/pipeline/native_bpe_pack.py, halo/data/pipeline/unicode_tables.py) wired into halo/data/sources/loading.py, halo/data/preprocessed/prepare_dataset_tool.py, halo/data/preprocessed/tokenization.py, halo/data/pipeline/coordinated_map.py, and halo/model_loading/tokenizer_backend.py. Replaces single-threaded Parquet dataset ingestion, eager 1,000-AddedToken Python construction, unbatched 16-process pickle IPC + empty-row filter maps, and pure-Python trl._pack_bfd segment trees with 16-pthread Snappy V1 page decoding into zero-copy Arrow buffers, deferred local tokenizer metadata loading, 16-pthread Unicode 16.0 + pure-ASCII zero-scratch Tekken ByteLevel BPE encoding with L3-resident 4 MB vocab tables and cached-rank BPE merges, and 16-pthread 1,000-row batched BFD packing over a 3-level 64-ary TZCNT bitset, lifting mistral-small-4-tokenization-cpu16 22.4121x (4,789,824.7 to 107,349,972.9 text-tokens/s) and mistral-small-4-data-processing-cpu16 20.4187x (4,497.2 to 91,827.4 rows/s) with bit-identical output digests."
+description: "Adds a modular 5-file native C99 pipeline (halo/data/pipeline/unicode_tables.py, native_compile.py, parquet_snappy.py, tekken_bpe.py, native_bpe_pack.py; 1,699 LOC) wired into halo/data/sources/loading.py, halo/data/preprocessed/prepare_dataset_tool.py, halo/data/preprocessed/tokenization.py, halo/data/preprocessed/preparation.py, halo/data/pipeline/coordinated_map.py, and halo/model_loading/tokenizer_backend.py. Replaces single-threaded Parquet ingestion, eager 1,000-AddedToken Python construction, unbatched 16-process pickle IPC + empty-row filter maps, and Python trl._pack_bfd segment trees with 1-pass L2-cached 16-pthread Snappy page decoding, mmap O(1) lazy tokenizer metadata + parallel -O1/ld.gold cold C99 preload, 16-pthread JSON merges parsing + hardware CRC32 L1/L2 WordCache + AVX2/SSE2 Tekken ByteLevel BPE encoding directly into zero-copy sliced Arrow lists or per-slice slabs, and fused slab-to-BFD 64-ary TZCNT sequence packing, lifting mistral-small-4-tokenization-cpu16 34.6229x (3,565,004.5 to 123,430,702.4 text-tokens/s) and mistral-small-4-data-processing-cpu16 29.3485x (3,100.4 to 90,991.8 rows/s) with bit-identical output digests."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -57,7 +57,7 @@ run:
   command: "python scripts/benchmarks/reference/compare.py measure mistral-small-4-tokenization-cpu16"       # ONE command that reproduces your result
   config: "scripts/benchmarks/reference/configs/preparation-fineweb-edu.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: "AMD EPYC Zen 4 (AuthenticAMD family 25 model 17, 16 pinned CPUs)"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  hardware: "AMD EPYC Zen 3 (AuthenticAMD family 25 model 1, 16 pinned CPUs)"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
   minutes: 3        # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
@@ -72,20 +72,20 @@ result:
   unit: text-tokens/s
   repeats: 5
   seed: null
-  baseline: 4789824.7
-  value: 107349972.9
+  baseline: 3565004.5
+  value: 123430702.4
   conditions: 'reference row mistral-small-4-tokenization-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map
     workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 5 interleaved
-    repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 22.4121 (+2141.21%): the geometric mean of the speedups
+    repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 34.6229 (+3362.29%): the geometric mean of the speedups
     of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every
     repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the
-    head''s warm-up launch: whole sample 40.8/20.1, 19.4. Seconds the head''s median saves in the clock and from launch to
-    exit: whole sample 20.9/20.7. The head''s warm-up launch in the clock over its measured median: whole sample 1.00. CPU
-    seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.71/0.51 by process tree, -/- by cgroup.'
+    head''s warm-up launch: whole sample 56.6/28.5, 30.7. Seconds the head''s median saves in the clock and from launch to
+    exit: whole sample 28.5/28.1. The head''s warm-up launch in the clock over its measured median: whole sample 1.14. CPU
+    seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.71/0.62 by process tree, -/- by cgroup.'
   points:
   - label: whole sample
-    baseline: 4789824.7
-    value: 107349972.9
+    baseline: 3565004.5
+    value: 123430702.4
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -154,7 +154,8 @@ final_review: false
 #   3. Upload the archive to a Hugging Face repository, public by your final submission, and list its
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
-trajectories: []
+trajectories:
+  - "https://huggingface.co/datasets/xmattwest/pencil-whip-trajectories/resolve/main/trajectories.tar.gz"
 builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
 writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
@@ -166,8 +167,8 @@ artifacts:
   - "competition/artifacts/mistral_data_processing_cpu16_result.json"
 agents:
   - {name: "Google Antigravity", model: "Gemini 4 Carbon (High)"}          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "Both 16-CPU Mistral Small 4 reference rows were measured with 5 interleaved cold repeats per side against base db5cca3f2f529557a50dc9c76d116469dfbbdb32 on 16 pinned physical CPUs (CPUs 0-15) and passed every check (inputs, batch_digests, cold_launches, whole_launch, verify_cpu_seconds, 0 leftover processes). Primary row mistral-small-4-tokenization-cpu16 (competition/artifacts/mistral_tokenization_cpu16_result.json): 4,789,824.7 -> 107,349,972.9 text-tokens/s (22.4121x, +2141.21%, median clock 21.847s -> 0.975s, CPU time 246.29 -> 8.02 CPU-seconds, warm-up ratio 1.00, 100,000 rows, 104,641,091 tokens, batch_digests_sha256=e9d042ae40e72f0aa2ef4b7bd7c3b31da081e2de6c58326f3dcd733cc5b410d9). Secondary full-bake row mistral-small-4-data-processing-cpu16 (competition/artifacts/mistral_data_processing_cpu16_result.json): 4,497.2 -> 91,827.4 rows/s (20.4187x, +1941.87%, median clock 22.236s -> 1.089s, CPU time 238.76 -> 8.04 CPU-seconds, warm-up ratio 1.16, 22,345 packed rows, 91,192,682 packed tokens, batch_digests_sha256=d3ff5e013d17733f17fa7857e9d5b786303d4af0665f0ace9ef23801cd9d92ae)."           # free form: anything else the judges should know
-limitations: "The native C99 fast path activates on single-process scratch raw-text bakes (mode='text', tokenizer_backend='hf', split_special_tokens=False, train_on_completions_only=False) when gcc or cc is available on PATH (~140 ms parallel cold compile into $TMPDIR per process, zero cross-launch disk cache). The Snappy Parquet reader handles local single-row-group BYTE_ARRAY string tables (PLAIN and RLE_DICTIONARY), the native BPE encoder targets exact Tekken Sequence([Split, ByteLevel]) schemas (with a bounded-thread backend_tokenizer.encode fallback for other fast tokenizers), and the 64-ary bitset BFD packer supports bfd and bfd_split up to seq_length <= 262,144. Chat rendering, VLM processors, gigatoken proxy runs, and multi-rank callers transparently execute Halo's existing code paths."     # free form: where it does not help, what it costs, what you did not test
+notes: "Both 16-CPU Mistral Small 4 reference rows were measured at commit 308aa35cba174c0d217f362184e6d2095458e460 with 5 interleaved cold repeats per side against base db5cca3f2f529557a50dc9c76d116469dfbbdb32 on 16 pinned physical CPUs (CPUs 0-15, AMD EPYC Zen 3 family 25 model 1) and passed every check (inputs, batch_digests, cold_launches, whole_launch, verify_cpu_seconds, 0 leftover processes). Primary row mistral-small-4-tokenization-cpu16 (competition/artifacts/mistral_tokenization_cpu16_result.json): 3,565,004.5 -> 123,430,702.4 text-tokens/s (34.6229x, +3362.29%, median clock 29.352s -> 0.848s, CPU time 328.16 -> 8.33 CPU-seconds, warm-up ratio 1.14, 100,000 rows, 104,641,091 tokens, batch_digests_sha256=e9d042ae40e72f0aa2ef4b7bd7c3b31da081e2de6c58326f3dcd733cc5b410d9). Companion full-bake row mistral-small-4-data-processing-cpu16 (competition/artifacts/mistral_data_processing_cpu16_result.json): 3,100.4 -> 90,991.8 rows/s (29.3485x, +2834.85%, median clock 32.254s -> 1.099s, CPU time 353.54 -> 9.59 CPU-seconds, warm-up ratio 0.97, 22,345 packed rows, 91,192,682 packed tokens, batch_digests_sha256=d3ff5e013d17733f17fa7857e9d5b786303d4af0665f0ace9ef23801cd9d92ae)."           # free form: anything else the judges should know
+limitations: "The native C99 fast path activates on single-process scratch raw-text bakes (mode='text', tokenizer_backend='hf', split_special_tokens=False, train_on_completions_only=False) when gcc or cc is available on PATH (measured 359 to 405 ms parallel -O1 + ld.gold cold compile into $TMPDIR per process, 244 ms net wait after overlapping config/tokenizer setup, zero cross-launch disk cache, and deterministic child reaping before stage exit). The Snappy Parquet reader handles local single-row-group BYTE_ARRAY string tables (PLAIN and RLE_DICTIONARY), the native BPE encoder targets exact Tekken Sequence([Split, ByteLevel]) schemas (with a bounded-thread backend_tokenizer.encode_batch fallback for other fast tokenizers), and the 64-ary bitset BFD packer supports bfd and bfd_split up to seq_length <= 262,144. Chat rendering, VLM processors, gigatoken proxy runs, and multi-rank callers transparently execute Halo's existing code paths."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
