@@ -1,0 +1,60 @@
+# Stage-2 Offline GRPO (DAPO) — NoPEGate on Muse-Glimmer-30B (1x H200, LoRA r=32)
+# Uses chunked GRPO log-probs + ported opt-meta fused Muse-Glimmer kernels.
+
+model_name_or_path: meta-models/Muse-Glimmer-30B
+model_revision: 1297fd7dfeac4598948a5d15886968435c81c2b7
+use_liger_kernel: false
+use_chunked_grpo_logprobs: true
+
+# --- Dataset ---
+dataset:
+  - competition/nopegate/data/stage2_offline_grpo_smoke.jsonl
+reasoning_effort_field: reasoning_effort
+test_size: 0.05
+
+# --- Offline GRPO (DAPO) ---
+loss_type: dapo
+advantage_method: quantile_norm
+initial_min_log_prob: -0.5
+kl_beta: 0.02
+
+# --- LoRA ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(original_attention\.)?(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 8
+num_train_epochs: 1.0
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 1.5e-05
+weight_decay: 0.01
+lr_scheduler_type: cosine
+warmup_steps: 2
+max_prompt_length: 4096
+max_completion_length: 512
+
+# --- Output & Logging ---
+output_dir: checkpoints/nopegate-stage2-offline-grpo
+save_strategy: steps
+save_steps: 50
+eval_strategy: "no"
+save_total_limit: 2
+save_only_model: true
+logging_steps: 1
+logging_first_step: true
+report_to: none
+num_eval_examples: 0
+dataloader_num_workers: 2
+remove_unused_columns: false
+dataloader_drop_last: false
+
+# --- Chat Template ---
+chat_template: jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja
+force_chat_template: true

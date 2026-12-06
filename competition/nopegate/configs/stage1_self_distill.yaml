@@ -1,0 +1,64 @@
+# Stage-1 Self-Distillation (OPD + SFT) — NoPEGate on Muse-Glimmer-30B (1x H200, LoRA r=32)
+# Uses ported opt-meta fused Muse-Glimmer kernels (-46.4 GiB VRAM, +31.7% speed) and chunked distillation loss.
+# Do NOT set text_only_model: true (loads MuseGlimmerForConditionalGeneration with frozen vision tower).
+
+model_name_or_path: meta-models/Muse-Glimmer-30B
+model_revision: 1297fd7dfeac4598948a5d15886968435c81c2b7
+use_liger_kernel: false
+use_chunked_distillation_loss: true
+
+# --- Dataset ---
+dataset:
+  - competition/nopegate/data/stage1_self_distill.jsonl
+conversation_field: messages
+sdpg_answer_field: privileged_policy_hint
+reasoning_effort_field: reasoning_effort
+test_size: 0.05
+
+# --- Self-Distillation (OPD) ---
+sdpg_loss: reverse_kl
+sdpg_beta_base: 0.5
+sdpg_beta_warmup_steps: 4
+sdpg_beta_decay_steps: 8
+opd_exclude_eos: true
+reference_kl_coef: 0.0
+
+# --- LoRA (language model 52 layers x 7 projections only; tower & attention gate excluded) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(original_attention\.)?(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+# --- Training ---
+train_on_completions_only: true
+assistant_message_template: "<|start|>assistant"
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 8
+num_train_epochs: 2.0
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 8.0e-05
+weight_decay: 0.01
+lr_scheduler_type: cosine
+warmup_steps: 4
+max_length: 4608
+
+# --- Output & Logging ---
+output_dir: checkpoints/nopegate-stage1-self-distill
+save_strategy: steps
+save_steps: 50
+eval_strategy: "no"
+save_total_limit: 2
+save_only_model: true
+logging_steps: 1
+logging_first_step: true
+report_to: none
+dataloader_num_workers: 2
+remove_unused_columns: false
+
+# --- Chat Template ---
+chat_template: jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja
+force_chat_template: true
