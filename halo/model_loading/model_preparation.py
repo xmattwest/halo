@@ -19,6 +19,7 @@ from transformers.models.auto.modeling_auto import (
 
 import halo.models.upstream.seq_cls_heads  # noqa: F401  registers the heads before any Auto* class resolves
 from halo.checkpoint.model_card import HUB_TAGS
+from halo.kernels.peft_lora import apply_peft_lora_patches
 from halo.model_loading.checkpoint_coverage import from_pretrained_verified, reject_adapter_directory
 from halo.model_loading.remote_code import apply_remote_code_compat_shims
 from halo.models.attention.backend_setup import (
@@ -179,6 +180,7 @@ def apply_family_patches(model_config, attn_implementation: str | None) -> str |
     calls, so a wide-head model keeps the SDPA pin under it."""
     # Else a padded batch on Hopper loses optimizer steps to NaN query gradients, under any label that reaches SDPA.
     ensure_cudnn_sdpa_off_on_affected_hopper()
+    apply_peft_lora_patches()
     if attn_implementation == "sdpa" and has_head_dim_beyond_flash(model_config):
         patch_sdpa_for_wide_heads()
     # Else each forward's mask construction reads whether position_ids hold packed documents, for a mask flash ignores.

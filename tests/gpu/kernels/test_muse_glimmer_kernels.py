@@ -15,6 +15,8 @@ from halo.configs.script_arguments import ModelArguments
 from halo.env import env_pinned
 from halo.kernels.logprobs import LABEL_IGNORE_INDEX
 from halo.kernels.muse_glimmer import (
+    muse_post_norm_add,
+    muse_post_norm_add_pre_norm,
     muse_qk_norm_scale_rope,
     muse_rms_norm,
     muse_sigmoid_mul,
@@ -71,6 +73,80 @@ def _check_centered_rms_norm(dtype: torch.dtype, eps: float, train_weight: bool,
         if train_weight:
             assert w_f.grad is not None and ref_mod.weight.grad is not None
             assert max_abs_rel_err(w_f.grad, ref_mod.weight.grad) < tol
+
+
+def _check_sandwich_post_norm_add(dtype: torch.dtype, eps_post: float, train_weight: bool, tol: float) -> None:
+    gen = torch.Generator(device="cuda").manual_seed(19)
+    for n_rows in (1, 19, 257):
+        r0 = torch.randn((n_rows, RELEASE_HIDDEN), generator=gen, device="cuda", dtype=dtype)
+        x0 = torch.randn((n_rows, RELEASE_HIDDEN), generator=gen, device="cuda", dtype=dtype)
+        if eps_post <= 1e-8 and n_rows > 1:
+            x0[0].mul_(1e-4)
+        w_post0 = torch.randn((RELEASE_HIDDEN,), generator=gen, device="cuda", dtype=dtype) * 0.1
+        w_pre0 = torch.randn((RELEASE_HIDDEN,), generator=gen, device="cuda", dtype=dtype) * 0.1
+        dh = torch.randn((n_rows, RELEASE_HIDDEN), generator=gen, device="cuda", dtype=dtype)
+        dy = torch.randn((n_rows, RELEASE_HIDDEN), generator=gen, device="cuda", dtype=dtype)
+
+        post_mod = mg.MuseGlimmerTextCenteredRMSNorm(RELEASE_HIDDEN, eps=eps_post).to(device="cuda", dtype=dtype)
+        pre_mod = mg.MuseGlimmerTextCenteredRMSNorm(RELEASE_HIDDEN, eps=1e-5).to(device="cuda", dtype=dtype)
+        with torch.no_grad():
+            post_mod.weight.copy_(w_post0)
+            pre_mod.weight.copy_(w_pre0)
+        post_mod.weight.requires_grad_(train_weight)
+        pre_mod.weight.requires_grad_(train_weight)
+
+        r_ref = r0.clone().requires_grad_(True)
+        x_ref = x0.clone().requires_grad_(True)
+        h_ref = r_ref + UPSTREAM_CENTERED_RMS_NORM_FORWARD(post_mod, x_ref)
+        y_ref = UPSTREAM_CENTERED_RMS_NORM_FORWARD(pre_mod, h_ref)
+        torch.autograd.backward((h_ref, y_ref), (dh, dy))
+
+        r_f = r0.clone().requires_grad_(True)
+        x_f = x0.clone().requires_grad_(True)
+        wp_f = w_post0.clone().requires_grad_(train_weight)
+        wq_f = w_pre0.clone().requires_grad_(train_weight)
+        h_f, y_f = muse_post_norm_add_pre_norm(r_f, x_f, wp_f, wq_f, eps_post, 1e-5)
+        torch.autograd.backward((h_f, y_f), (dh, dy))
+
+        if dtype in (torch.bfloat16, torch.float16):
+            with torch.no_grad():
+                h_r1 = r0 + muse_rms_norm(x0, w_post0, eps_post, offset=1.0)
+                y_r1 = muse_rms_norm(h_r1, w_pre0, 1e-5, offset=1.0)
+            assert torch.equal(h_f, h_r1)
+            assert torch.equal(y_f, y_r1)
+        assert max_abs_rel_err(h_f, h_ref) < tol
+        assert max_abs_rel_err(y_f, y_ref) < tol
+        assert max_abs_rel_err(r_f.grad, r_ref.grad) < tol
+        assert max_abs_rel_err(x_f.grad, x_ref.grad) < tol
+        if train_weight:
+            assert wp_f.grad is not None and post_mod.weight.grad is not None
+            assert wq_f.grad is not None and pre_mod.weight.grad is not None
+            assert max_abs_rel_err(wp_f.grad, post_mod.weight.grad) < tol
+            assert max_abs_rel_err(wq_f.grad, pre_mod.weight.grad) < tol
+
+        # Also test standalone post-FFN residual sandwich norm.
+        post_mod.zero_grad(set_to_none=True)
+        r2_ref = r0.clone().requires_grad_(True)
+        x2_ref = x0.clone().requires_grad_(True)
+        o_ref = r2_ref + UPSTREAM_CENTERED_RMS_NORM_FORWARD(post_mod, x2_ref)
+        o_ref.backward(dy)
+
+        r2_f = r0.clone().requires_grad_(True)
+        x2_f = x0.clone().requires_grad_(True)
+        wp2_f = w_post0.clone().requires_grad_(train_weight)
+        o_f = muse_post_norm_add(r2_f, x2_f, wp2_f, eps_post)
+        o_f.backward(dy)
+
+        if dtype in (torch.bfloat16, torch.float16):
+            with torch.no_grad():
+                o_r1 = r0 + muse_rms_norm(x0, w_post0, eps_post, offset=1.0)
+            assert torch.equal(o_f, o_r1)
+        assert max_abs_rel_err(o_f, o_ref) < tol
+        assert torch.equal(r2_f.grad, r2_ref.grad)
+        assert max_abs_rel_err(x2_f.grad, x2_ref.grad) < tol
+        if train_weight:
+            assert wp2_f.grad is not None and post_mod.weight.grad is not None
+            assert max_abs_rel_err(wp2_f.grad, post_mod.weight.grad) < tol
 
 
 def _check_unweighted_and_weighted_rms_norm(dtype: torch.dtype, tol: float) -> None:
@@ -226,6 +302,9 @@ def _check_end_to_end_tiny_lora_parity() -> None:
         lora_target_modules=targets,
     )
     fused_model = get_peft_model(copy.deepcopy(stock), build_peft_config(stock, run_args)).train()
+    for p in fused_model.parameters():
+        if p.requires_grad:
+            p.data = p.data.to(torch.bfloat16)
     fused_model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     warm_muse_glimmer_kernels(fused_model)
 
@@ -238,7 +317,7 @@ def _check_end_to_end_tiny_lora_parity() -> None:
     labels = ids.clone()
     labels[:, :24] = LABEL_IGNORE_INDEX
 
-    with env_pinned("HALO_MUSE_GLIMMER_KERNELS", "0"):
+    with env_pinned("HALO_MUSE_GLIMMER_KERNELS", "0"), env_pinned("HALO_FUSED_PEFT_LORA", "0"):
         torch.cuda.manual_seed(777)
         ref_out = eager_model(input_ids=ids, labels=labels, use_cache=False)
         ref_out.loss.backward()
@@ -269,7 +348,7 @@ def _check_end_to_end_tiny_lora_parity() -> None:
     assert rel_norm_diff < 0.02, f"grad_norm {fused_norm:.6f} vs {ref_norm:.6f} (rel={rel_norm_diff:.4%})"
 
     # Verify individual subsystem toggles all execute cleanly on the same loaded model.
-    for key in ("head", "rms_norm", "qk_rope", "mlp_glu", "attn_gate"):
+    for key in ("head", "rms_norm", "sandwich_norm", "qk_rope", "mlp_glu", "attn_gate"):
         fused_model.zero_grad(set_to_none=True)
         torch.cuda.manual_seed(777)
         with muse_glimmer_subsystems(**{key: False}):
@@ -290,6 +369,11 @@ def run(ctx):
                     checks,
                     f"centered_rms_norm[{dtype}-eps={eps}-dw={train_w}]",
                     lambda dt=dtype, e=eps, tw=train_w, t=tol: _check_centered_rms_norm(dt, e, tw, t),
+                )
+                record_check(
+                    checks,
+                    f"sandwich_post_norm_add[{dtype}-eps={eps}-dw={train_w}]",
+                    lambda dt=dtype, e=eps, tw=train_w, t=tol: _check_sandwich_post_norm_add(dt, e, tw, t),
                 )
         record_check(
             checks,

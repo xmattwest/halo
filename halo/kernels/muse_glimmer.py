@@ -1,5 +1,6 @@
-"""Fused Triton kernels for Muse Glimmer: centered and unweighted RMSNorm, contiguous Q/K head RMSNorm with query
-scale and optional split-half RoPE, attention output sigmoid gating, and chunked bf16-softcapped cross-entropy."""
+"""Fused Triton kernels for Muse Glimmer: centered, sandwich-residual, and unweighted RMSNorms, contiguous Q/K head
+RMSNorm with query scale and optional split-half RoPE, attention output sigmoid gating, and chunked bf16-softcapped
+cross-entropy."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from halo.env import env_flag
 
 SUPPORTED_MUSE_DTYPES = (torch.bfloat16, torch.float16, torch.float32)
 MAX_FUSED_NORM_DIM = 8192
-DEFAULT_SOFTCAP_CE_CHUNK_ROWS = 2048
+DEFAULT_SOFTCAP_CE_CHUNK_ROWS = 4096
 
 _BF16_CODE = 0
 _FP16_CODE = 1
@@ -286,6 +287,470 @@ def muse_rms_norm(
 ) -> torch.Tensor:
     """Fused fp32 RMSNorm with optional ``(offset + weight)`` scaling in fp32 before casting back to ``x.dtype``."""
     return _MuseRMSNormFn.apply(x, weight, eps, offset)
+
+
+# ---------------------------------------------------------------------------
+# 1b. Fused Sandwich Centered RMSNorm + Residual Add (+ Next Pre-Norm)
+# ---------------------------------------------------------------------------
+
+
+@triton.jit(do_not_specialize=["n_rows", "eps_post"])
+def _post_norm_add_fwd_kernel(
+    r_ptr,
+    x_ptr,
+    w_post_ptr,
+    out_ptr,
+    rstd_ptr,
+    stride_r,
+    stride_x,
+    n_rows,
+    n_cols,
+    eps_post,
+    SAVE_RSTD: tl.constexpr,
+    DTYPE_CODE: tl.constexpr,
+    BLOCK_N: tl.constexpr,
+):
+    row = tl.program_id(0).to(tl.int64)
+    if row >= n_rows:
+        return
+    cols = tl.arange(0, BLOCK_N)
+    mask = cols < n_cols
+    r = tl.load(r_ptr + row * stride_r + cols, mask=mask, other=0.0).to(tl.float32)
+    x = tl.load(x_ptr + row * stride_x + cols, mask=mask, other=0.0).to(tl.float32)
+    rstd = tl.rsqrt(tl.sum(x * x, axis=0) / n_cols + eps_post)
+    if SAVE_RSTD:
+        tl.store(rstd_ptr + row, rstd)
+    w_post = tl.load(w_post_ptr + cols, mask=mask, other=0.0).to(tl.float32)
+    post = _round_to_input_dtype(x * rstd * (1.0 + w_post), DTYPE_CODE)
+    tl.store(out_ptr + row * n_cols + cols, r + post, mask=mask)
+
+
+@triton.jit(do_not_specialize=["n_rows", "eps_post", "eps_pre"])
+def _post_norm_add_pre_norm_fwd_kernel(
+    r_ptr,
+    x_ptr,
+    w_post_ptr,
+    w_pre_ptr,
+    h_out_ptr,
+    y_out_ptr,
+    rstd_post_ptr,
+    rstd_pre_ptr,
+    stride_r,
+    stride_x,
+    n_rows,
+    n_cols,
+    eps_post,
+    eps_pre,
+    SAVE_RSTD: tl.constexpr,
+    DTYPE_CODE: tl.constexpr,
+    BLOCK_N: tl.constexpr,
+):
+    row = tl.program_id(0).to(tl.int64)
+    if row >= n_rows:
+        return
+    cols = tl.arange(0, BLOCK_N)
+    mask = cols < n_cols
+    r = tl.load(r_ptr + row * stride_r + cols, mask=mask, other=0.0).to(tl.float32)
+    x = tl.load(x_ptr + row * stride_x + cols, mask=mask, other=0.0).to(tl.float32)
+    rstd_post = tl.rsqrt(tl.sum(x * x, axis=0) / n_cols + eps_post)
+    w_post = tl.load(w_post_ptr + cols, mask=mask, other=0.0).to(tl.float32)
+    post = _round_to_input_dtype(x * rstd_post * (1.0 + w_post), DTYPE_CODE)
+    h = _round_to_input_dtype(r + post, DTYPE_CODE)
+    tl.store(h_out_ptr + row * n_cols + cols, h, mask=mask)
+
+    rstd_pre = tl.rsqrt(tl.sum(h * h, axis=0) / n_cols + eps_pre)
+    if SAVE_RSTD:
+        tl.store(rstd_post_ptr + row, rstd_post)
+        tl.store(rstd_pre_ptr + row, rstd_pre)
+    w_pre = tl.load(w_pre_ptr + cols, mask=mask, other=0.0).to(tl.float32)
+    y = h * rstd_pre * (1.0 + w_pre)
+    tl.store(y_out_ptr + row * n_cols + cols, y, mask=mask)
+
+
+@triton.jit(do_not_specialize=["n_rows"])
+def _post_norm_add_pre_norm_bwd_kernel(
+    dh_ptr,
+    dy_ptr,
+    x_ptr,
+    h_ptr,
+    w_post_ptr,
+    w_pre_ptr,
+    rstd_post_ptr,
+    rstd_pre_ptr,
+    dr_ptr,
+    dx_ptr,
+    stride_dh,
+    stride_dy,
+    stride_x,
+    n_rows,
+    n_cols,
+    NEED_DR: tl.constexpr,
+    NEED_DX: tl.constexpr,
+    DTYPE_CODE: tl.constexpr,
+    BLOCK_N: tl.constexpr,
+):
+    row = tl.program_id(0).to(tl.int64)
+    if row >= n_rows:
+        return
+    cols = tl.arange(0, BLOCK_N)
+    mask = cols < n_cols
+    dh_ext = tl.load(dh_ptr + row * stride_dh + cols, mask=mask, other=0.0).to(tl.float32)
+    dy = tl.load(dy_ptr + row * stride_dy + cols, mask=mask, other=0.0).to(tl.float32)
+    h = tl.load(h_ptr + row * n_cols + cols, mask=mask, other=0.0).to(tl.float32)
+    rstd_pre = tl.load(rstd_pre_ptr + row).to(tl.float32)
+    w_pre = tl.load(w_pre_ptr + cols, mask=mask, other=0.0).to(tl.float32)
+
+    h_hat = h * rstd_pre
+    dy_scaled = dy * (1.0 + w_pre)
+    c_pre = tl.sum(dy_scaled * h_hat, axis=0) / n_cols
+    dh_from_pre = _round_to_input_dtype((dy_scaled - h_hat * c_pre) * rstd_pre, DTYPE_CODE)
+    dh_total = _round_to_input_dtype(dh_ext + dh_from_pre, DTYPE_CODE)
+
+    if NEED_DR:
+        tl.store(dr_ptr + row * n_cols + cols, dh_total, mask=mask)
+    if NEED_DX:
+        x = tl.load(x_ptr + row * stride_x + cols, mask=mask, other=0.0).to(tl.float32)
+        rstd_post = tl.load(rstd_post_ptr + row).to(tl.float32)
+        w_post = tl.load(w_post_ptr + cols, mask=mask, other=0.0).to(tl.float32)
+        x_hat = x * rstd_post
+        dh_scaled = dh_total * (1.0 + w_post)
+        c_post = tl.sum(dh_scaled * x_hat, axis=0) / n_cols
+        dx = (dh_scaled - x_hat * c_post) * rstd_post
+        tl.store(dx_ptr + row * n_cols + cols, dx, mask=mask)
+
+
+@triton.jit(do_not_specialize=["n_rows"])
+def _post_norm_add_pre_norm_bwd_dw_kernel(
+    dh_ptr,
+    dy_ptr,
+    x_ptr,
+    h_ptr,
+    w_post_ptr,
+    w_pre_ptr,
+    rstd_post_ptr,
+    rstd_pre_ptr,
+    dr_ptr,
+    dx_ptr,
+    dw_post_partial_ptr,
+    dw_pre_partial_ptr,
+    stride_dh,
+    stride_dy,
+    stride_x,
+    n_rows,
+    n_cols,
+    n_programs,
+    NEED_DR: tl.constexpr,
+    NEED_DX: tl.constexpr,
+    NEED_DW_POST: tl.constexpr,
+    NEED_DW_PRE: tl.constexpr,
+    DTYPE_CODE: tl.constexpr,
+    BLOCK_N: tl.constexpr,
+):
+    pid = tl.program_id(0).to(tl.int64)
+    cols = tl.arange(0, BLOCK_N)
+    mask = cols < n_cols
+    scale_post = 1.0 + tl.load(w_post_ptr + cols, mask=mask, other=0.0).to(tl.float32)
+    scale_pre = 1.0 + tl.load(w_pre_ptr + cols, mask=mask, other=0.0).to(tl.float32)
+    dw_post_acc = tl.zeros([BLOCK_N], dtype=tl.float32)
+    dw_pre_acc = tl.zeros([BLOCK_N], dtype=tl.float32)
+    row = pid
+    while row < n_rows:
+        dh_ext = tl.load(dh_ptr + row * stride_dh + cols, mask=mask, other=0.0).to(tl.float32)
+        dy = tl.load(dy_ptr + row * stride_dy + cols, mask=mask, other=0.0).to(tl.float32)
+        h = tl.load(h_ptr + row * n_cols + cols, mask=mask, other=0.0).to(tl.float32)
+        rstd_pre = tl.load(rstd_pre_ptr + row).to(tl.float32)
+        h_hat = h * rstd_pre
+        if NEED_DW_PRE:
+            dw_pre_acc += dy * h_hat
+        dy_scaled = dy * scale_pre
+        c_pre = tl.sum(dy_scaled * h_hat, axis=0) / n_cols
+        dh_from_pre = _round_to_input_dtype((dy_scaled - h_hat * c_pre) * rstd_pre, DTYPE_CODE)
+        dh_total = _round_to_input_dtype(dh_ext + dh_from_pre, DTYPE_CODE)
+        if NEED_DR:
+            tl.store(dr_ptr + row * n_cols + cols, dh_total, mask=mask)
+        if NEED_DX or NEED_DW_POST:
+            x = tl.load(x_ptr + row * stride_x + cols, mask=mask, other=0.0).to(tl.float32)
+            rstd_post = tl.load(rstd_post_ptr + row).to(tl.float32)
+            x_hat = x * rstd_post
+            if NEED_DW_POST:
+                dw_post_acc += dh_total * x_hat
+            if NEED_DX:
+                dh_scaled = dh_total * scale_post
+                c_post = tl.sum(dh_scaled * x_hat, axis=0) / n_cols
+                dx = (dh_scaled - x_hat * c_post) * rstd_post
+                tl.store(dx_ptr + row * n_cols + cols, dx, mask=mask)
+        row += n_programs
+    if NEED_DW_POST:
+        tl.store(dw_post_partial_ptr + pid * n_cols + cols, dw_post_acc, mask=mask)
+    if NEED_DW_PRE:
+        tl.store(dw_pre_partial_ptr + pid * n_cols + cols, dw_pre_acc, mask=mask)
+
+
+class _MusePostNormAddFn(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, residual: torch.Tensor, x: torch.Tensor, w_post: torch.Tensor, eps_post: float) -> torch.Tensor:
+        orig_shape = residual.shape
+        n_cols = orig_shape[-1]
+        r_2d = residual.contiguous().view(-1, n_cols) if residual.stride(-1) != 1 else residual.reshape(-1, n_cols)
+        x_2d = x.contiguous().view(-1, n_cols) if x.stride(-1) != 1 else x.reshape(-1, n_cols)
+        n_rows = r_2d.shape[0]
+        out = torch.empty((n_rows, n_cols), device=residual.device, dtype=residual.dtype)
+        need_x_bwd = ctx.needs_input_grad[1] or ctx.needs_input_grad[2]
+        rstd = torch.empty((n_rows,), device=residual.device, dtype=torch.float32) if (need_x_bwd and n_rows > 0) else x_2d
+        if n_rows > 0:
+            block_n = max(16, triton.next_power_of_2(n_cols))
+            _post_norm_add_fwd_kernel[(n_rows,)](
+                r_2d,
+                x_2d,
+                w_post,
+                out,
+                rstd,
+                r_2d.stride(0),
+                x_2d.stride(0),
+                n_rows,
+                n_cols,
+                float(eps_post),
+                SAVE_RSTD=need_x_bwd,
+                DTYPE_CODE=_dtype_code(x.dtype),
+                BLOCK_N=block_n,
+                num_warps=_rms_norm_num_warps(block_n),
+            )
+        if need_x_bwd:
+            ctx.save_for_backward(x_2d, rstd, w_post)
+        ctx.orig_shape = orig_shape
+        ctx.n_rows = n_rows
+        ctx.n_cols = n_cols
+        ctx.dtype = residual.dtype
+        ctx.device = residual.device
+        return out.view(orig_shape)
+
+    @staticmethod
+    def backward(ctx, grad_out: torch.Tensor):
+        need_dr = ctx.needs_input_grad[0]
+        need_dx = ctx.needs_input_grad[1]
+        need_dw = ctx.needs_input_grad[2]
+        dr = grad_out if need_dr else None
+        n_rows, n_cols = ctx.n_rows, ctx.n_cols
+        if not need_dx and not need_dw:
+            return dr, None, None, None
+        if n_rows == 0:
+            x_2d, _, w_post = ctx.saved_tensors
+            dx = torch.zeros(ctx.orig_shape, device=ctx.device, dtype=ctx.dtype) if need_dx else None
+            dw = torch.zeros_like(w_post) if need_dw else None
+            return dr, dx, dw, None
+
+        x_2d, rstd, w_post = ctx.saved_tensors
+        dy_2d = (
+            grad_out.contiguous().view(n_rows, n_cols)
+            if grad_out.stride(-1) != 1
+            else grad_out.reshape(n_rows, n_cols)
+        )
+        block_n = max(16, triton.next_power_of_2(n_cols))
+        warps = _rms_norm_num_warps(block_n)
+        dx_2d = torch.empty((n_rows, n_cols), device=x_2d.device, dtype=x_2d.dtype) if need_dx else dy_2d
+        if need_dw:
+            n_programs = min(n_rows, 256)
+            dw_partial = torch.empty((n_programs, n_cols), device=x_2d.device, dtype=torch.float32)
+            _rms_norm_bwd_dx_dw_kernel[(n_programs,)](
+                dy_2d,
+                x_2d,
+                w_post,
+                rstd,
+                dx_2d,
+                dw_partial,
+                dy_2d.stride(0),
+                x_2d.stride(0),
+                n_rows,
+                n_cols,
+                n_programs,
+                OFFSET=1.0,
+                COMPUTE_DX=need_dx,
+                BLOCK_N=block_n,
+                num_warps=warps,
+            )
+            dw = dw_partial.sum(dim=0).to(w_post.dtype)
+        else:
+            dw = None
+            _rms_norm_bwd_dx_kernel[(n_rows,)](
+                dy_2d,
+                x_2d,
+                w_post,
+                rstd,
+                dx_2d,
+                dy_2d.stride(0),
+                x_2d.stride(0),
+                n_rows,
+                n_cols,
+                OFFSET=1.0,
+                HAS_WEIGHT=True,
+                BLOCK_N=block_n,
+                num_warps=warps,
+            )
+        return dr, (dx_2d.view(ctx.orig_shape) if need_dx else None), dw, None
+
+
+class _MusePostNormAddPreNormFn(torch.autograd.Function):
+    @staticmethod
+    def forward(
+        ctx,
+        residual: torch.Tensor,
+        x: torch.Tensor,
+        w_post: torch.Tensor,
+        w_pre: torch.Tensor,
+        eps_post: float,
+        eps_pre: float,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        orig_shape = residual.shape
+        n_cols = orig_shape[-1]
+        r_2d = residual.contiguous().view(-1, n_cols) if residual.stride(-1) != 1 else residual.reshape(-1, n_cols)
+        x_2d = x.contiguous().view(-1, n_cols) if x.stride(-1) != 1 else x.reshape(-1, n_cols)
+        n_rows = r_2d.shape[0]
+        h_out = torch.empty((n_rows, n_cols), device=residual.device, dtype=residual.dtype)
+        y_out = torch.empty((n_rows, n_cols), device=residual.device, dtype=residual.dtype)
+        need_grad = any(ctx.needs_input_grad[:4])
+        if need_grad and n_rows > 0:
+            rstd_post = torch.empty((n_rows,), device=residual.device, dtype=torch.float32)
+            rstd_pre = torch.empty((n_rows,), device=residual.device, dtype=torch.float32)
+        else:
+            rstd_post = rstd_pre = x_2d
+        dtype_code = _dtype_code(x.dtype)
+        if n_rows > 0:
+            block_n = max(16, triton.next_power_of_2(n_cols))
+            _post_norm_add_pre_norm_fwd_kernel[(n_rows,)](
+                r_2d,
+                x_2d,
+                w_post,
+                w_pre,
+                h_out,
+                y_out,
+                rstd_post,
+                rstd_pre,
+                r_2d.stride(0),
+                x_2d.stride(0),
+                n_rows,
+                n_cols,
+                float(eps_post),
+                float(eps_pre),
+                SAVE_RSTD=need_grad,
+                DTYPE_CODE=dtype_code,
+                BLOCK_N=block_n,
+                num_warps=_rms_norm_num_warps(block_n),
+            )
+        if need_grad:
+            ctx.save_for_backward(x_2d, h_out, rstd_post, rstd_pre, w_post, w_pre)
+        ctx.orig_shape = orig_shape
+        ctx.n_rows = n_rows
+        ctx.n_cols = n_cols
+        ctx.dtype_code = dtype_code
+        return h_out.view(orig_shape), y_out.view(orig_shape)
+
+    @staticmethod
+    def backward(ctx, grad_h: torch.Tensor, grad_y: torch.Tensor):
+        need_dr, need_dx, need_dw_post, need_dw_pre = ctx.needs_input_grad[:4]
+        if not (need_dr or need_dx or need_dw_post or need_dw_pre):
+            return None, None, None, None, None, None
+        n_rows, n_cols = ctx.n_rows, ctx.n_cols
+        x_2d, h_2d, rstd_post, rstd_pre, w_post, w_pre = ctx.saved_tensors
+        if n_rows == 0:
+            dr = torch.zeros(ctx.orig_shape, device=x_2d.device, dtype=x_2d.dtype) if need_dr else None
+            dx = torch.zeros(ctx.orig_shape, device=x_2d.device, dtype=x_2d.dtype) if need_dx else None
+            dw_post = torch.zeros_like(w_post) if need_dw_post else None
+            dw_pre = torch.zeros_like(w_pre) if need_dw_pre else None
+            return dr, dx, dw_post, dw_pre, None, None
+
+        dh_2d = grad_h.contiguous().view(n_rows, n_cols) if grad_h.stride(-1) != 1 else grad_h.reshape(n_rows, n_cols)
+        dy_2d = grad_y.contiguous().view(n_rows, n_cols) if grad_y.stride(-1) != 1 else grad_y.reshape(n_rows, n_cols)
+        dr_2d = torch.empty((n_rows, n_cols), device=x_2d.device, dtype=x_2d.dtype) if need_dr else dh_2d
+        dx_2d = torch.empty((n_rows, n_cols), device=x_2d.device, dtype=x_2d.dtype) if need_dx else dy_2d
+        block_n = max(16, triton.next_power_of_2(n_cols))
+        warps = _rms_norm_num_warps(block_n)
+
+        if need_dw_post or need_dw_pre:
+            n_programs = min(n_rows, 256)
+            dw_post_p = (
+                torch.empty((n_programs, n_cols), device=x_2d.device, dtype=torch.float32) if need_dw_post else rstd_post
+            )
+            dw_pre_p = (
+                torch.empty((n_programs, n_cols), device=x_2d.device, dtype=torch.float32) if need_dw_pre else rstd_pre
+            )
+            _post_norm_add_pre_norm_bwd_dw_kernel[(n_programs,)](
+                dh_2d,
+                dy_2d,
+                x_2d,
+                h_2d,
+                w_post,
+                w_pre,
+                rstd_post,
+                rstd_pre,
+                dr_2d,
+                dx_2d,
+                dw_post_p,
+                dw_pre_p,
+                dh_2d.stride(0),
+                dy_2d.stride(0),
+                x_2d.stride(0),
+                n_rows,
+                n_cols,
+                n_programs,
+                NEED_DR=need_dr,
+                NEED_DX=need_dx,
+                NEED_DW_POST=need_dw_post,
+                NEED_DW_PRE=need_dw_pre,
+                DTYPE_CODE=ctx.dtype_code,
+                BLOCK_N=block_n,
+                num_warps=warps,
+            )
+            dw_post = dw_post_p.sum(dim=0).to(w_post.dtype) if need_dw_post else None
+            dw_pre = dw_pre_p.sum(dim=0).to(w_pre.dtype) if need_dw_pre else None
+        else:
+            dw_post = dw_pre = None
+            _post_norm_add_pre_norm_bwd_kernel[(n_rows,)](
+                dh_2d,
+                dy_2d,
+                x_2d,
+                h_2d,
+                w_post,
+                w_pre,
+                rstd_post,
+                rstd_pre,
+                dr_2d,
+                dx_2d,
+                dh_2d.stride(0),
+                dy_2d.stride(0),
+                x_2d.stride(0),
+                n_rows,
+                n_cols,
+                NEED_DR=need_dr,
+                NEED_DX=need_dx,
+                DTYPE_CODE=ctx.dtype_code,
+                BLOCK_N=block_n,
+                num_warps=warps,
+            )
+        return (
+            dr_2d.view(ctx.orig_shape) if need_dr else None,
+            dx_2d.view(ctx.orig_shape) if need_dx else None,
+            dw_post,
+            dw_pre,
+            None,
+            None,
+        )
+
+
+def muse_post_norm_add(residual: torch.Tensor, x: torch.Tensor, w_post: torch.Tensor, eps_post: float) -> torch.Tensor:
+    """Fused ``residual + centered_rms_norm(x, w_post, eps_post)`` rounding ``post_norm(x)`` before ``+ residual``."""
+    return _MusePostNormAddFn.apply(residual, x, w_post, eps_post)
+
+
+def muse_post_norm_add_pre_norm(
+    residual: torch.Tensor,
+    x: torch.Tensor,
+    w_post: torch.Tensor,
+    w_pre: torch.Tensor,
+    eps_post: float,
+    eps_pre: float,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Fused ``h = residual + centered_rms_norm(x, w_post, eps_post)`` and ``y = centered_rms_norm(h, w_pre, eps_pre)``."""
+    return _MusePostNormAddPreNormFn.apply(residual, x, w_post, w_pre, eps_post, eps_pre)
 
 
 # ---------------------------------------------------------------------------
@@ -911,7 +1376,7 @@ class _SupervisedMuseLinearSoftcapCEFn(torch.autograd.Function):
         losses = torch.empty((n_rows,), device=valid_hidden.device, dtype=torch.float32)
         preds = torch.empty((n_rows,), device=valid_hidden.device, dtype=torch.int64)
         dtype_code = _dtype_code(valid_hidden.dtype)
-        block_v, warps = (1024, 4) if vocab_size <= 2048 else (4096, 16)
+        block_v, warps = (1024, 4) if vocab_size <= 2048 else ((4096, 16) if vocab_size <= 32768 else (8192, 16))
 
         w_detached = weight.detach()
         b_detached = bias.detach() if bias is not None else None

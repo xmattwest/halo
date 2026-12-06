@@ -1,6 +1,6 @@
-"""Muse Glimmer's fused forwards (`HALO_MUSE_GLIMMER_KERNELS`): centered and unweighted RMSNorms, contiguous Q/K
-RMSNorm with query scaling and optional RoPE, attention output sigmoid gating, dense SwiGLU, and supervised-token
-chunked bf16-softcapped cross-entropy."""
+"""Muse Glimmer's fused forwards (`HALO_MUSE_GLIMMER_KERNELS`): centered, sandwich-residual, and unweighted RMSNorms,
+contiguous Q/K RMSNorm with query scaling and optional RoPE, attention output sigmoid gating, dense SwiGLU, and
+supervised-token chunked bf16-softcapped cross-entropy."""
 
 from __future__ import annotations
 
@@ -21,12 +21,15 @@ from halo.kernels.muse_glimmer import (
     DEFAULT_SOFTCAP_CE_CHUNK_ROWS,
     MAX_FUSED_NORM_DIM,
     SUPPORTED_MUSE_DTYPES,
+    muse_post_norm_add,
+    muse_post_norm_add_pre_norm,
     muse_qk_norm_scale_rope,
     muse_rms_norm,
     muse_sigmoid_mul,
     muse_supervised_linear_softcap_ce,
     uses_muse_glimmer_kernels,
 )
+from halo.kernels.peft_lora import apply_peft_lora_patches
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.kernel_warmups import register_kernel_warmup
 from halo.models.upstream.upstream_guard import takes_legacy_cache_names, verify_upstream_parameters
@@ -35,10 +38,20 @@ UPSTREAM_RMS_NORM_FORWARD = modeling_muse_glimmer.MuseGlimmerRMSNorm.forward
 UPSTREAM_CENTERED_RMS_NORM_FORWARD = modeling_muse_glimmer.MuseGlimmerTextCenteredRMSNorm.forward
 UPSTREAM_TEXT_MLP_FORWARD = modeling_muse_glimmer.MuseGlimmerTextMLP.forward
 UPSTREAM_TEXT_ATTENTION_FORWARD = modeling_muse_glimmer.MuseGlimmerTextAttention.forward
+UPSTREAM_DECODER_LAYER_FORWARD = modeling_muse_glimmer.MuseGlimmerTextDecoderLayer.forward
 UPSTREAM_CONDITIONAL_GENERATION_FORWARD = modeling_muse_glimmer.MuseGlimmerForConditionalGeneration.forward
 
 _SUPPORTED_HEAD_DIMS = (16, 32, 64, 128, 256)
 _ATTENTION_PARAMETERS = ("self", "hidden_states", "position_embeddings", "attention_mask", "cache", "kwargs")
+_DECODER_LAYER_PARAMETERS = (
+    "self",
+    "hidden_states",
+    "position_embeddings",
+    "attention_mask",
+    "position_ids",
+    "cache",
+    "kwargs",
+)
 _CONDITIONAL_GENERATION_PARAMETERS = (
     "self",
     "input_ids",
@@ -60,6 +73,7 @@ _CONDITIONAL_GENERATION_PARAMETERS = (
 _subsystems: dict[str, bool] = {
     "head": True,
     "rms_norm": True,
+    "sandwich_norm": True,
     "qk_rope": True,
     "mlp_glu": True,
     "attn_gate": True,
@@ -309,6 +323,91 @@ def _attention_forward(upstream: Callable) -> Callable:
             attn_output = attn_output * torch.sigmoid(gate)
         attn_output = self.o_proj(attn_output)
         return attn_output, attn_weights
+
+    return forward
+
+
+def _can_fuse_centered_norm(norm: nn.Module, ref: torch.Tensor) -> bool:
+    return (
+        type(norm) is modeling_muse_glimmer.MuseGlimmerTextCenteredRMSNorm
+        and _has_no_hooks(norm)
+        and _is_plain_cuda_param(norm.weight, ref.device)
+        and norm.weight.dtype == ref.dtype
+    )
+
+
+def _decoder_layer_forward(upstream: Callable) -> Callable:
+    @takes_legacy_cache_names
+    @functools.wraps(upstream)
+    def forward(
+        self,
+        hidden_states: torch.Tensor,
+        position_embeddings: tuple[torch.Tensor, torch.Tensor] | None = None,
+        attention_mask: torch.Tensor | None = None,
+        position_ids: torch.LongTensor | None = None,
+        cache=None,
+        **kwargs,
+    ) -> torch.Tensor:
+        if not (
+            uses_muse_glimmer_kernels()
+            and _subsystems["rms_norm"]
+            and _subsystems["sandwich_norm"]
+            and _is_plain_cuda_tensor(hidden_states)
+            and hidden_states.shape[-1] <= MAX_FUSED_NORM_DIM
+        ):
+            return upstream(
+                self,
+                hidden_states,
+                position_embeddings=position_embeddings,
+                attention_mask=attention_mask,
+                position_ids=position_ids,
+                cache=cache,
+                **kwargs,
+            )
+
+        residual = hidden_states
+        hidden_states = self.input_layernorm(hidden_states)
+        attn_out, _ = self.self_attn(
+            hidden_states=hidden_states,
+            position_embeddings=position_embeddings,
+            attention_mask=attention_mask,
+            position_ids=position_ids,
+            cache=cache,
+            **kwargs,
+        )
+        if (
+            _is_plain_cuda_tensor(attn_out)
+            and attn_out.dtype == residual.dtype
+            and attn_out.shape == residual.shape
+            and _can_fuse_centered_norm(self.post_attention_layernorm, residual)
+            and _can_fuse_centered_norm(self.pre_feedforward_layernorm, residual)
+        ):
+            residual, hidden_states = muse_post_norm_add_pre_norm(
+                residual,
+                attn_out,
+                self.post_attention_layernorm.weight,
+                self.pre_feedforward_layernorm.weight,
+                self.post_attention_layernorm.eps,
+                self.pre_feedforward_layernorm.eps,
+            )
+        else:
+            residual = residual + self.post_attention_layernorm(attn_out)
+            hidden_states = self.pre_feedforward_layernorm(residual)
+
+        mlp_out = self.mlp(hidden_states)
+        if (
+            _is_plain_cuda_tensor(mlp_out)
+            and mlp_out.dtype == residual.dtype
+            and mlp_out.shape == residual.shape
+            and _can_fuse_centered_norm(self.post_feedforward_layernorm, residual)
+        ):
+            return muse_post_norm_add(
+                residual,
+                mlp_out,
+                self.post_feedforward_layernorm.weight,
+                self.post_feedforward_layernorm.eps,
+            )
+        return residual + self.post_feedforward_layernorm(mlp_out)
 
     return forward
 
@@ -591,6 +690,22 @@ def warm_muse_glimmer_kernels(model: nn.Module) -> None:
         y_probe = muse_rms_norm(x_probe, w_probe, cfg.rms_norm_eps, offset=1.0)
         torch.autograd.grad(y_probe.sum(), (x_probe, w_probe) if train_centered else (x_probe,))
 
+        post_eps = getattr(cfg, "post_norm_eps", cfg.rms_norm_eps)
+        r_sw = torch.zeros((4, hidden), device=device, dtype=dtype, requires_grad=True)
+        x_sw = torch.zeros((4, hidden), device=device, dtype=dtype, requires_grad=True)
+        wp_sw = torch.zeros((hidden,), device=device, dtype=dtype, requires_grad=train_centered)
+        wq_sw = torch.zeros((hidden,), device=device, dtype=dtype, requires_grad=train_centered)
+        h_sw, y_sw = muse_post_norm_add_pre_norm(r_sw, x_sw, wp_sw, wq_sw, post_eps, cfg.rms_norm_eps)
+        torch.autograd.grad(
+            (h_sw.sum() + y_sw.sum()),
+            (r_sw, x_sw, wp_sw, wq_sw) if train_centered else (r_sw, x_sw),
+        )
+        r_sw2 = torch.zeros((4, hidden), device=device, dtype=dtype, requires_grad=True)
+        x_sw2 = torch.zeros((4, hidden), device=device, dtype=dtype, requires_grad=True)
+        wp_sw2 = torch.zeros((hidden,), device=device, dtype=dtype, requires_grad=train_centered)
+        o_sw2 = muse_post_norm_add(r_sw2, x_sw2, wp_sw2, post_eps)
+        torch.autograd.grad(o_sw2.sum(), (r_sw2, x_sw2, wp_sw2) if train_centered else (r_sw2, x_sw2))
+
         train_final = getattr(backbone.norm, "weight", None) is not None and backbone.norm.weight.requires_grad
         x_probe2 = torch.zeros((4, hidden), device=device, dtype=dtype, requires_grad=True)
         w_probe2 = torch.ones((hidden,), device=device, dtype=dtype, requires_grad=train_final)
@@ -662,11 +777,13 @@ _PATCHED_CENTERED_RMS_NORM_FORWARD = _centered_rms_norm_forward(UPSTREAM_CENTERE
 _PATCHED_RMS_NORM_FORWARD = _rms_norm_forward(UPSTREAM_RMS_NORM_FORWARD)
 _PATCHED_MLP_FORWARD = _mlp_forward(UPSTREAM_TEXT_MLP_FORWARD)
 _PATCHED_ATTENTION_FORWARD = _attention_forward(UPSTREAM_TEXT_ATTENTION_FORWARD)
+_PATCHED_DECODER_LAYER_FORWARD = _decoder_layer_forward(UPSTREAM_DECODER_LAYER_FORWARD)
 _PATCHED_CONDITIONAL_GEN_FORWARD = _conditional_generation_forward(UPSTREAM_CONDITIONAL_GENERATION_FORWARD)
 
 
 def apply_muse_glimmer_patches() -> None:
     """Install Muse Glimmer's fused forwards and load-time kernel warm-up. Idempotent."""
+    apply_peft_lora_patches()
     register_kernel_warmup(warm_muse_glimmer_kernels)
     centered_cls = modeling_muse_glimmer.MuseGlimmerTextCenteredRMSNorm
     if centered_cls.forward is _PATCHED_CENTERED_RMS_NORM_FORWARD:
@@ -674,16 +791,19 @@ def apply_muse_glimmer_patches() -> None:
     rms_cls = modeling_muse_glimmer.MuseGlimmerRMSNorm
     mlp_cls = modeling_muse_glimmer.MuseGlimmerTextMLP
     attn_cls = modeling_muse_glimmer.MuseGlimmerTextAttention
+    decoder_cls = modeling_muse_glimmer.MuseGlimmerTextDecoderLayer
     cg_cls = modeling_muse_glimmer.MuseGlimmerForConditionalGeneration
 
     verify_upstream_parameters(centered_cls.forward, ("self", "x"), "_centered_rms_norm_forward")
     verify_upstream_parameters(rms_cls.forward, ("self", "hidden_states"), "_rms_norm_forward")
     verify_upstream_parameters(mlp_cls.forward, ("self", "x"), "_mlp_forward")
     verify_upstream_parameters(attn_cls.forward, _ATTENTION_PARAMETERS, "_attention_forward")
+    verify_upstream_parameters(decoder_cls.forward, _DECODER_LAYER_PARAMETERS, "_decoder_layer_forward")
     verify_upstream_parameters(cg_cls.forward, _CONDITIONAL_GENERATION_PARAMETERS, "_conditional_generation_forward")
 
     patch_layer_forward(centered_cls, _PATCHED_CENTERED_RMS_NORM_FORWARD)
     patch_layer_forward(rms_cls, _PATCHED_RMS_NORM_FORWARD)
     patch_layer_forward(mlp_cls, _PATCHED_MLP_FORWARD)
     patch_layer_forward(attn_cls, _PATCHED_ATTENTION_FORWARD)
+    patch_layer_forward(decoder_cls, _PATCHED_DECODER_LAYER_FORWARD)
     patch_layer_forward(cg_cls, _PATCHED_CONDITIONAL_GEN_FORWARD)

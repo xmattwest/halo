@@ -20,6 +20,7 @@ from trl.trainer.utils import disable_dropout_in_model
 
 from halo.distributed.expert_parallel.moe_layer.expert_lora import model_has_expert_lora
 from halo.distributed.expert_parallel.moe_layer.layer import named_ep_layers
+from halo.kernels.peft_lora import apply_peft_lora_patches
 from halo.log import KEY_PREVIEW_COUNT
 from halo.model_loading.dtype import is_kbit_quantized
 from halo.model_loading.parallel.freeze_patterns import freeze_parameters_by_patterns, unfreeze_modules_by_patterns
@@ -291,6 +292,7 @@ def resolve_lora_target_modules(model: torch.nn.Module, peft_config, matched: se
 def build_peft_config(model: torch.nn.Module, model_config: ModelArguments) -> object | None:
     """COLLECTIVE: the run's ``LoraConfig``, with the name matches PEFT cannot adapt excluded and a target PEFT would
     rewrite resolved to the module paths it matches. Raises on a target the CP attention wrapper's level hides."""
+    apply_peft_lora_patches()
     targets = model_config.lora_target_modules
     # PEFT reads its sentinel only as a bare string, case-insensitively, while a one-entry list stays a
     # list: ModelArguments keeps one from the YAML or the command line, and the expert peel can leave one.
@@ -493,6 +495,7 @@ def build_peft_model(model, peft_config, args, *, merge_existing: bool = True):
             prepare_kwargs["activation_checkpointing_kwargs"] = gc_kwargs
         model = prepare_model_for_kbit_training(model, **prepare_kwargs)
 
+    apply_peft_lora_patches()
     model = get_peft_model(model, peft_config)
 
     casted = bool(getattr(args, "bf16", False) and getattr(model, "is_loaded_in_4bit", False))

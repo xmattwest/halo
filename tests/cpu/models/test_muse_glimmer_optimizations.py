@@ -18,6 +18,7 @@ from PIL import Image
 from halo.configs.script_arguments import ModelArguments
 from halo.env import env_pinned
 from halo.kernels.logprobs import LABEL_IGNORE_INDEX
+from halo.kernels.peft_lora import apply_peft_lora_patches, uses_fused_peft_lora
 from halo.model_loading.finalization import finalize_loaded_model
 from halo.model_loading.model_preparation import apply_family_patches
 from halo.model_loading.parallel.peft_setup import build_peft_config
@@ -144,11 +145,20 @@ def test_subsystem_context_manager_restores_flags_and_rejects_unknown():
         with muse_glimmer_subsystems(nonexistent=False):
             pass
     before = dict(muse_glimmer_family._subsystems)
-    with muse_glimmer_subsystems(head=False, qk_rope=False):
+    with muse_glimmer_subsystems(head=False, qk_rope=False, sandwich_norm=False):
         assert not muse_glimmer_family._subsystems["head"]
         assert not muse_glimmer_family._subsystems["qk_rope"]
+        assert not muse_glimmer_family._subsystems["sandwich_norm"]
         assert muse_glimmer_family._subsystems["rms_norm"]
     assert muse_glimmer_family._subsystems == before
+
+
+def test_peft_lora_patch_is_idempotent_and_respects_env_toggle():
+    apply_peft_lora_patches()
+    apply_peft_lora_patches()
+    assert uses_fused_peft_lora()
+    with env_pinned("HALO_FUSED_PEFT_LORA", "0"):
+        assert not uses_fused_peft_lora()
 
 
 def test_peft_lora_and_vlm_image_rows_match_stock_under_skip_logits():
