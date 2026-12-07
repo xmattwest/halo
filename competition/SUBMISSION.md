@@ -26,7 +26,7 @@ We ran the full 12-point `inkling2-mini-sft-lora-1gpu` sweep on `1x NVIDIA H200`
 - Geometric mean throughput across all `9` fitting points rises from `2,416.3` to `4,686.2 tokens/s/GPU` (`1.9394x`, `+93.94%`), with all `9` points outside noise and speedups reaching `2.421x` (`+142.1%`, `2,707.6` to `6,555.1 tokens/s/GPU`) at `seq 1k, batch 16`, `2.164x` (`+116.4%`, `2,876.8` to `6,224.9 tokens/s/GPU`) at `seq 2k, batch 8`, `2.083x` (`+108.3%`, `2,682.7` to `5,588.4 tokens/s/GPU`) at `seq 4k, batch 1`, and `1.978x` (`+97.8%`, `2,906.8` to `5,749.4 tokens/s/GPU`) at `seq 4k, batch 5`.
 - Small-batch throughput jumps from `1.198x` to `1.630x` at `seq 1k, batch 1` (`1,067.5` to `1,740.6 tokens/s/GPU`) and from `1.211x` to `1.712x` at `seq 2k, batch 1` (`2,129.8` to `3,646.8 tokens/s/GPU`).
 - At `seq 32k, batch 1`, stock Halo runs out of memory on `141 GB H200`, while `head` fits in `104.7 GiB` and trains at `3,341.6 tokens/s/GPU`.
-- Every repeat passes `finite_loss`, `batch_digests`, `order`, `data`, `step1_loss`, `loss_band`, and `loss_mean`, with `240/240` stepped parameters matching the first base repeat (`compare.py measure --point 8192x1` drops from `137.7s` to `99.6s`, `2,752.5` to `5,361.6 tokens/s/GPU`, `1.948x`, with identical `batch_digests_sha256`). On Blackwell `1x B200`, Round 1 reaches `1.488x` at `seq 8k, batch 1` (`5,650.6` vs `3,798.0 tokens/s/GPU`, `84.2` to `64.1 GiB`; see `competition/artifacts/b200_prelim_2pt_result.json`).
+- Every repeat passes `finite_loss`, `batch_digests`, `order`, `data`, `step1_loss`, `loss_band`, and `loss_mean`, with `240/240` stepped parameters matching the first base repeat (`compare.py measure --point 8192x1` drops from `137.7s` to `99.6s`, `2,752.5` to `5,361.6 tokens/s/GPU`, `1.948x`, with identical `batch_digests_sha256`).
 
 | Point | Base (`tokens/s/GPU`) | Head (`tokens/s/GPU`) | Speedup | Base GiB | Head GiB | Status |
 |---|---:|---:|---:|---:|---:|---|
@@ -41,9 +41,19 @@ We ran the full 12-point `inkling2-mini-sft-lora-1gpu` sweep on `1x NVIDIA H200`
 | `seq 16k, batch 1 & max=1` | 2,617.6 | 4,602.8 | `1.758x` | 119.2 | 123.7 | all 7 checks ok |
 | `seq 32k, batch 1 & max=1` | OOM | 3,341.6 | head only | OOM | 104.7 | fits on head only |
 
+### Supplementary 1x NVIDIA B200 (Blackwell) check
+
+We also ran the exact Round 4 code `f3163746a9ca` on `1x NVIDIA B200` with `180 GB` HBM across `seq 1k x 1`, `seq 8k x 1`, and `seq 4k x 5`. Using `3` interleaved repeats per side, `25` steps, and `seed=42`, `competition/artifacts/b200_r4_3pt_result.json` reaches a `1.996x` 3-point geometric mean with `3/3` points outside noise and all 7 checks passing.
+
+| Point (`1x B200`) | Base (`tokens/s/GPU`) | Head (`tokens/s/GPU`) | Speedup | Base GiB | Head GiB | Status |
+|---|---:|---:|---:|---:|---:|---|
+| `seq 1k, batch 1` | 1,170.8 | 1,990.9 | `1.701x` | 53.6 | 66.3 | all 7 checks ok |
+| `seq 8k, batch 1` | 3,828.0 | 8,310.9 | `2.171x` | 84.2 | 167.9 | all 7 checks ok |
+| `seq 4k, batch 5` | 3,950.9 | 8,505.0 | `2.153x` | 136.6 | 157.7 | all 7 checks ok |
+
 ## Platforms used
 
-- **Modal:** Ran Round 3 and Round 4 kernel parity suites, single-load bisection, and the complete 12-point, 3-repeat interleaved `compare.py` benchmarks plus `8192x1` single-point reproductions on `1x NVIDIA H200` (`141 GB`, `cpu=8.0`, `~$40.8` total Modal compute credits across R3 and R4) backed by persistent Volume `halo-opt-inkling-scratch`, as well as cross-architecture `1x B200` (`1.488x`) and `2x B200` EP2 reference parity tests.
+- **Modal:** Ran Round 3 and Round 4 kernel parity suites, single-load bisection, and the 12-point, 3-repeat `compare.py` benchmarks plus `8192x1` reproductions on `1x NVIDIA H200` (`141 GB`, `cpu=8.0`, `~$45.2` total Modal compute credits across R3, R4, and the R4 B200 refresh) backed by Volume `halo-opt-inkling-scratch`, plus the Round 4 3-point `1x B200` check at `1.996x` and `2x B200` EP2 parity tests.
 - **Hugging Face Jobs:** Ran Round 1 (`1.3471x`) and Round 2 (`1.5438x`) intermediate `1x H200` profiling and reference sweeps backed by a persistent HF Bucket cache.
 - **Lovable:** Hosts the interactive technical writeup and per-shape benchmark explorer covering our `opt-inkling` kernel stack and companion `ft-inkling` forensic post-training submission on `thinkingmachines/Inkling-2-Mini`.
 
