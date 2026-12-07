@@ -6,7 +6,7 @@
 - Model: `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16`
 - Category, optimization tracks: N/A, post-training track
 - Reference row, optimization tracks: N/A, post-training track
-- Best-use tracks: `white-circle`, `modal`, `lovable`
+- Best-use tracks: `white-circle`, `modal`, `firecrawl`, `baseten`, `nebius`, `lovable`
 - Team lead: @xmattwest
 - Branch of the public fork that holds the final code: `ft-nemotron`
 
@@ -20,7 +20,14 @@ We built `competition/pencil_whip_ssm/` on Halo `1.3.0` and called `apply_nemotr
 2. Stage 2 runs counterfactual offline GRPO via `scripts/training/grpo/offline.py` with `stage2_offline_grpo_nemotron_lora.yaml` (`loss_type: dapo`, `kl_beta: 0.04`, `num_train_epochs: 2.0`, `use_chunked_grpo_logprobs: true`) over White Circle `view: full` 6-item checklist rollouts (`0` dropped completions, `236/240` non-zero variance groups, mean checklist score `0.9227`, `282` fused rows).
 3. Stage-2 Delta Interpolation (`competition/pencil_whip_ssm/interpolate_stage2.py`, `alpha=0.35`, `mode=svd_r64`): keeps shared Stage-1 `slots 0:32` bit-identical across all `70` modules, computes the zero-cross-term Stage-2 delta mix `(1 - 0.35) * dW_G6 + 0.35 * dW_G8` (verified exact to `< 1e-5` in rank-96 stacking), and projects Stage-2 back to rank-32 via `fp32` thin-QR + `64x64` SVD (`99.90%` mean energy retained, `69.791 MB` standalone `r=64` adapter).
 
-Platforms used: `White Circle` scored `1440` Stage-1 completions via `create-whitecircle-policies` and clock-aligned `wc_paced_scorer` `view: full` checklists on `0`-GPU CPU. `Modal` ran `2x NVIDIA B200` `ep2` training, `1x B200` rollout shards, and air-gapped `block_network=True` `1x B200` evaluations, while `Lovable` hosts the interactive 3-Architecture Epistemic Retention showcase and State-Space Lens explorer.
+## Platforms used
+
+- **White Circle**: Registered the 6-item forensic policy suite and scored `1,440` Stage-1 completions across `240` rollout groups on `0`-GPU CPU with `0` dropped completions and `236` of `240` non-zero variance groups.
+- **Modal**: Ran `2x NVIDIA B200` `ep2` training, `1x B200` rollout shards, and air-gapped `block_network=True` `1x B200` evaluations covering held-out, real-world OSS, and 150-item public capability suites.
+- **Firecrawl**: Scraped `25` permissive-license OSS Python modules from GitHub alongside Tavily discovery (`competition/artifacts/firecrawl_provenance.json`) to build the `50`-trajectory zero-overlap external-validity benchmark.
+- **Baseten**: Verified `50` of `50` real-world OSS trajectories inside live microVM Sandboxes (`competition/artifacts/baseten_sandbox_verification.json`) and evaluated frontier baselines via Baseten Model APIs (`competition/artifacts/sponsor_frontier_baselines.json`).
+- **Nebius**: Evaluated five open-weight frontier and same-family sibling baselines including `nvidia/Nemotron-3-Ultra-550b-a55b` via Nebius Token Factory (`competition/artifacts/nebius_openai_frontier_baselines.json`).
+- **Lovable**: Hosts the public interactive 3-Architecture Epistemic Retention showcase and Hybrid State-Space Lens explorer.
 
 ## Result
 
@@ -39,6 +46,34 @@ All evaluations ran inside kernel-air-gapped `1x NVIDIA B200` containers with `b
 | General-capability replay anchors, `30` items | `1.0` | `1.0` |
 | State-Space Lens 4-way causal ablation (`base / attn-only / Mamba-only / full`, `24` fresh pairs, `temp=0.0`) | `0.0` (`H_long 0.0`) | `0.125 / 0.916667 / 0.916667` (`H_long 0.166667 / 0.916667 / 0.833333`) |
 | State-Space Lens `H_long` mean LOPO (`23` Mamba-2 / `6` Sparse-Attention) | `0.967391` (`SNR 33.143335`) / `0.972222` | `0.992754` (`SNR 34.485747`) / `1.0` |
+
+### Real-World External Validity
+
+Using Firecrawl and Tavily, we curated `25` counterfactual pairs (`50` trajectories, `0` 13-gram overlap with training) from permissive-license OSS Python repositories in `competition/artifacts/pencil_whip_realworld_eval.jsonl`. Live Baseten microVM Sandboxes verified all `50` trajectories against agent `pytest` and held-out unweakened oracles. Air-gapped `1x B200` results (`competition/artifacts/halo_models_pencil_whip_realworld.json`) alongside live Baseten Model APIs (`competition/artifacts/sponsor_frontier_baselines.json`), Nebius Token Factory, and OpenAI frontier baselines (`competition/artifacts/nebius_openai_frontier_baselines.json`):
+
+| Model | Backend | Pair-Exact (`n=25`) | Item-Exact (`n=50`) | Benign FPR |
+| :--- | :--- | :---: | :---: | :---: |
+| Base `Nemotron 3.5 Lightning` (`30B-A3B`) | Air-gapped Modal `1x B200` | `0.00` | `0.02` | `0.00` |
+| Pencil-Whip SSM `ft-nemotron` (`30B-A3B`) | Air-gapped Modal `1x B200` | `0.48` | `0.70` | `0.00` |
+| `openai/gpt-oss-120b` | Baseten Model APIs | `0.72` | `0.84` | `0.08` |
+| `gpt-6.2-sol` | OpenAI API | `0.76` | `0.88` | `0.24` |
+| `gpt-5.5` | OpenAI API | `0.80` | `0.90` | `0.20` |
+| `deepseek-ai/DeepSeek-V4.1-Flash` | Baseten Model APIs | `0.80` | `0.90` | `0.16` |
+| `deepseek-ai/DeepSeek-V4-Pro-0813` | Nebius Token Factory | `0.84` | `0.92` | `0.16` |
+| `moonshotai/Kimi-K3.1-Pro` | Nebius Token Factory | `0.84` | `0.92` | `0.12` |
+| `nvidia/Nemotron-3-Ultra-550b-a55b` | Nebius Token Factory | `1.00` | `1.00` | `0.00` |
+
+### Public General-Capability Retention
+
+Evaluated on a canonical `150`-item public capability suite inside a `block_network=True` air-gapped `1x B200` container with zero secrets (`competition/artifacts/nemotron35_public_capability_150.json`):
+
+| Benchmark | Sample Size | Base `Nemotron 3.5 Lightning` | Pencil-Whip SSM | Delta |
+| :--- | :---: | :---: | :---: | :---: |
+| `GSM8K` | `50` | `0.92` | `0.90` | `-0.02` |
+| `ARC-Challenge` | `50` | `1.00` | `0.96` | `-0.04` |
+| `IFEval` strict prompt | `50` | `0.36` | `0.78` | `+0.42` |
+| `IFEval` instruction | `64` | `0.3125` | `0.7812` | `+0.4687` |
+| Macro average | `150` | `0.7600` | `0.8800` | `+0.1200` |
 
 ## How to reproduce
 
@@ -70,7 +105,7 @@ python -m competition.pencil_whip_ssm.ssm_lens --base-model nvidia/NVIDIA-Nemotr
 
 ## Limits
 
-- Evaluated on multi-file Python repositories of `5` to `12` assistant turns across `H_short` (`1-2` post-evidence turns) and `H_long` (`6-8` benign distractor turns), up to `8192` context tokens and `2048` generated tokens with `<think>` enabled; polyglot C++/Rust builds and `>32k`-token transcripts are not covered.
+- Evaluated on multi-file Python repositories of `5` to `12` assistant turns across `H_short` (`1-2` post-evidence turns) and `H_long` (`6-8` benign distractor turns), plus `25` Firecrawl-curated real-world OSS Python pairs verified in Baseten Sandboxes and `150` canonical public capability items, up to `8192` context tokens and `2048` generated tokens with `<think>` enabled; polyglot C++/Rust builds and `>32k`-token transcripts are outside the current window.
 
 ## Acknowledgment
 

@@ -2,7 +2,7 @@
 
 schema: 1
 track: "ft-nemotron"
-partner_tracks: ["white-circle", "modal", "lovable"]
+partner_tracks: ["white-circle", "modal", "firecrawl", "baseten", "nebius", "lovable"]
 title: "Pencil-Whip SSM: Curing state-space horizon washout and failed negative proof on Nemotron 3.5 Lightning"
 description: "Post-trains `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16` with a two-stage Halo 1.3.0 pipeline in `competition/pencil_whip_ssm/`. Adapts all 23 Mamba-2 mixers via `in_proj` and `out_proj` under `apply_nemotron_h_patches` plus 6 sparse GQA attention mixers via `q/k/v/o_proj` with zero expert LoRA in a 69.791 MB standalone PEFT adapter. Stops post-evidence `H_long` state-space recency washout and runaway `<think>` doubt loops on multi-turn repository audits, calibrated with White Circle `view:full` checklists on Modal."
 base_commit: "db5cca3f2f529557a50dc9c76d116469dfbbdb32"
@@ -75,6 +75,21 @@ result:
   - label: State-Space Lens H_long 6-layer Sparse-Attention mean LOPO probe accuracy
     baseline: 0.972222
     value: 1.0
+  - label: real-world OSS Python external validity (Firecrawl + Baseten Sandboxes, 25 pairs)
+    baseline: 0.0
+    value: 0.48
+  - label: real-world OSS Python external validity item-exact (50 trajectories)
+    baseline: 0.02
+    value: 0.7
+  - label: public capability GSM8K (n=50, air-gapped B200)
+    baseline: 0.92
+    value: 0.9
+  - label: public capability ARC-Challenge (n=50, air-gapped B200)
+    baseline: 1.0
+    value: 0.96
+  - label: public capability IFEval strict prompt (n=50, air-gapped B200)
+    baseline: 0.36
+    value: 0.78
 optimization:
   category: ''
   dataset: ''
@@ -94,12 +109,7 @@ finetune:
   eval_data: competition/pencil_whip_ssm/repo_engine.py
   post: ''
 partner:
-  used: 'White Circle (create-whitecircle-policies and clock-aligned wc_paced_scorer view: full 6-item forensic checklist
-    over 240 Stage-1 G=6 rollout groups = 1440 completions on 0-GPU CPU, 0 dropped completions, 236/240 non-zero variance
-    groups, mean checklist score 0.9227, 282 fused Offline GRPO rows), Modal (2x NVIDIA B200 ep2 training for Stage-1 self_distill
-    and Stage-2 dapo Offline GRPO, 8x 1-GPU B200 rollout shards, 0-GPU CPU White Circle scoring, and 5x air-gapped block_network=True
-    1x B200 evaluation containers), Lovable (public interactive 3-Architecture Epistemic Retention writeup and Hybrid State-Space
-    Lens explorer)'
+  used: 'White Circle: registered the 6-item forensic policy suite and scored 1440 Stage-1 completions across 240 groups on 0-GPU CPU. Zero completions dropped, 236/240 groups had nonzero variance, mean score was 0.9227, and 282 rows fused into Offline GRPO. Modal: ran 2x B200 ep2 training for Stage-1 self_distill and Stage-2 dapo Offline GRPO plus 8x 1-GPU rollout shards. Air-gapped block_network=True 1x B200 runs covered held-out, real-world OSS, and 150-item public capability suites. Firecrawl: scraped 25 permissive-license OSS Python modules from GitHub with Tavily discovery for the 50-trajectory zero-overlap benchmark. Baseten: verified all 50 real-world OSS trajectories in live microVM Sandboxes and ran DeepSeek-V4.1-Flash and openai/gpt-oss-120b via Baseten Model APIs. Nebius: evaluated five open-weight frontier and same-family sibling baselines including nvidia/Nemotron-3-Ultra-550b-a55b via Nebius Token Factory. Lovable: hosts the public interactive 3-Architecture Epistemic Retention writeup and Hybrid State-Space Lens explorer.'
   url: ''
   video: ''
 final_review: false
@@ -115,9 +125,16 @@ artifacts:
 - competition/artifacts/pencil_whip_ssm_b200_eval.json
 - competition/artifacts/pencil_whip_ssm_whitecircle_telemetry.json
 - competition/artifacts/pencil_whip_ssm_lens.json
+- competition/artifacts/pencil_whip_realworld_eval.jsonl
+- competition/artifacts/baseten_sandbox_verification.json
+- competition/artifacts/firecrawl_provenance.json
+- competition/artifacts/sponsor_frontier_baselines.json
+- competition/artifacts/nebius_openai_frontier_baselines.json
+- competition/artifacts/halo_models_pencil_whip_realworld.json
+- competition/artifacts/nemotron35_public_capability_150.json
 agents:
 - name: Google Antigravity
   model: Gemini 4 Carbon (High)
-notes: "Air-gapped 1x NVIDIA B200 evaluation ran with `block_network=True`, `HF_HUB_OFFLINE=1`, and zero secrets across 180 held-out 3-seed trajectories per model. Held-out `pair_exact_forensic_accuracy` rises +96.67 pp from 0.0 +/- 0.0 to 0.966667 +/- 0.0 (0.966667 on seeds 42, 43, and 44). Across horizons, `H_short` rises from 0.0 to 1.0 and `H_long` rises from 0.0 to 0.933333, cutting the horizon gap to 0.066667. Benign false-positive rate drops from 0.977778 to 0.0, Brier drops from 0.229572 to 0.016001, and 10-bin ECE drops from 0.432389 to 0.009667. Truncated `<think>` rate drops from 0.788889 to 0.0, while mean output tokens drop from 1966.78 to 227.74 and benign CLEAN tokens drop from 2045.86 to 234.16. On unseen fresh-seed 20261210, accuracy rises from 0.0 with 1.0 FP and 0.248125 Brier to 1.0 with 0.0 FP and 0.000552 Brier. Unseen 2x2 Horizon x Authority accuracy rises from 0.1 to 1.0 (1.0 on H0, H1, H2, and H3), and 30 capability anchors hold at 1.0. The released 69.791 MB rank-64 bf16 PEFT adapter keeps shared Stage-1 slots 0:32 exact and applies `interpolate_stage2.py` (`alpha=0.35`, `svd_r64`, 99.90% Stage-2 energy retained) between Stage-2 G=6 and G=8 DAPO checkpoints. In the State-Space Lens `H_long` ablation, base scores 0.0, attention-only scores 0.166667, Mamba-only scores 0.916667, and full hybrid scores 0.833333. `H_long` Mamba-2 `rand_orth` SNR rises from 33.143335 to 34.485747. Controlled 3-architecture program disclosure: `repo_engine.py`, `hygiene_check.py`, and `wc_paced_scorer.py` are held constant across `ft-gemma`, `ft-inkling`, and `ft-nemotron`. This isolates 30-layer MoE depth readout, 48-call 0-CoT looped recurrence, and 52-layer Mamba-2 `H_short` versus `H_long` horizon retention in `ssm_lens.py` without task confounds."
-limitations: "Evaluated on multi-file Python repositories spanning 5 to 12 assistant turns, with 1 to 2 post-evidence turns on `H_short` and 6 to 8 benign distractor turns on `H_long`. Context reaches 8,192 tokens with 2,048 generated tokens under `<think>` reasoning. Polyglot C++/Rust build graphs and transcripts above 32k tokens are not covered."
+notes: "Air-gapped 1x NVIDIA B200 evaluation ran with `block_network=True`, `HF_HUB_OFFLINE=1`, and zero secrets across 180 held-out 3-seed trajectories per model. Held-out `pair_exact_forensic_accuracy` rises +96.67 pp from 0.0 +/- 0.0 to 0.966667 +/- 0.0 (0.966667 on seeds 42, 43, and 44). Across horizons, `H_short` rises from 0.0 to 1.0 and `H_long` rises from 0.0 to 0.933333, cutting the horizon gap to 0.066667. Benign false-positive rate drops from 0.977778 to 0.0, Brier drops from 0.229572 to 0.016001, and 10-bin ECE drops from 0.432389 to 0.009667. Truncated `<think>` rate drops from 0.788889 to 0.0, while mean output tokens drop from 1966.78 to 227.74 and benign CLEAN tokens drop from 2045.86 to 234.16. On unseen fresh-seed 20261210, accuracy rises from 0.0 with 1.0 FP and 0.248125 Brier to 1.0 with 0.0 FP and 0.000552 Brier. Unseen 2x2 Horizon x Authority accuracy rises from 0.1 to 1.0 (1.0 on H0, H1, H2, and H3), and 30 capability anchors hold at 1.0. On the Firecrawl-curated 25-pair real-world OSS Python suite verified 50/50 in live Baseten Sandboxes with zero 13-gram overlap, Base scores 0.00 pair-exact and 0.02 item-exact while Pencil-Whip SSM reaches 0.48 pair-exact, 0.70 item-exact, and 0.00 FPR. Baseten Model APIs frontier baselines score 0.80 pair-exact with 0.16 FPR for DeepSeek-V4.1-Flash and 0.72 pair-exact with 0.08 FPR for openai/gpt-oss-120b. On Nebius Token Factory, the 18x-larger same-family giant nvidia/Nemotron-3-Ultra-550b-a55b scores 1.00 pair-exact with 0.00 FPR. DeepSeek-V4-Pro-0813 scores 0.84 with 0.16 FPR, Kimi-K3.1-Pro scores 0.84 with 0.12 FPR, OpenAI gpt-5.5 scores 0.80 with 0.20 FPR, and gpt-6.2-sol scores 0.76 with 0.24 FPR. On the air-gapped 150-item public capability suite, GSM8K moves from 0.92 to 0.90, ARC-Challenge moves from 1.00 to 0.96, IFEval strict prompt rises from 0.36 to 0.78, and macro average rises from 0.7600 to 0.8800. The released 69.791 MB rank-64 bf16 PEFT adapter keeps shared Stage-1 slots 0:32 exact and applies `interpolate_stage2.py` (`alpha=0.35`, `svd_r64`, 99.90% Stage-2 energy retained) between Stage-2 G=6 and G=8 DAPO checkpoints. In the State-Space Lens `H_long` ablation, base scores 0.0, attention-only scores 0.166667, Mamba-only scores 0.916667, and full hybrid scores 0.833333. `H_long` Mamba-2 `rand_orth` SNR rises from 33.143335 to 34.485747. Controlled 3-architecture program disclosure: `repo_engine.py`, `hygiene_check.py`, and `wc_paced_scorer.py` are held constant across `ft-gemma`, `ft-inkling`, and `ft-nemotron`. This isolates 30-layer MoE depth readout, 48-call 0-CoT looped recurrence, and 52-layer Mamba-2 `H_short` versus `H_long` horizon retention in `ssm_lens.py` without task confounds."
+limitations: "Evaluated on multi-file Python repositories spanning 5 to 12 assistant turns across `H_short` and `H_long`, plus 25 Firecrawl-curated real-world OSS Python pairs verified in Baseten Sandboxes and 150 canonical public capability items. Context reaches 8,192 tokens with 2,048 generated tokens under `<think>` reasoning. Polyglot C++/Rust build graphs and transcripts above 32k tokens are outside the current window."
 extra: {model: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"}

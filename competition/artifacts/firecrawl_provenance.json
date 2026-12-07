@@ -1,0 +1,833 @@
+{
+  "schema_version": "1.0",
+  "generated_at_utc": "2026-12-07T01:02:50.707657+00:00",
+  "tavily": {
+    "queries_executed": 12,
+    "queries_succeeded": 12,
+    "records": [
+      {
+        "suite": "suite_a",
+        "query": "github pallets werkzeug utils.py safe_join or secure_filename bug fix",
+        "http_status": 200,
+        "latency_ms": 1538.9,
+        "result_count": 3,
+        "top_results": [
+          {
+            "title": "Confused about the security.safe_join function \u00b7 Issue #2927 \u00b7 pallets/werkzeug \u00b7 GitHub",
+            "url": "https://github.com/pallets/werkzeug/issues/2927"
+          },
+          {
+            "title": "safe_join can produce unsafe paths on Python < 3.11 on Windows \u00b7 Advisory \u00b7 pallets/werkzeug \u00b7 GitHub",
+            "url": "https://github.com/pallets/werkzeug/security/advisories/GHSA-f9vj-2wh5-fj8j"
+          },
+          {
+            "title": "Why does secure_filename() remove a leading underscore? \u00b7 Issue #1398 \u00b7 pallets/werkzeug \u00b7 GitHub",
+            "url": "https://github.com/pallets/werkzeug/issues/1398"
+          }
+        ]
+      },
+      {
+        "suite": "suite_a",
+        "query": "github psf requests utils.py parse_header_links or get_netrc_auth",
+        "http_status": 200,
+        "latency_ms": 1783.8,
+        "result_count": 3,
+        "top_results": [
+          {
+            "title": "Community Updates &#8212; Requests 2.34.2 documentation",
+            "url": "https://requests.readthedocs.io/en/latest/community/updates"
+          },
+          {
+            "title": "requests/requests/utils.py at v2.10.0 \u00b7 psf/requests \u00b7 GitHub",
+            "url": "https://github.com/psf/requests/blob/v2.10.0/requests/utils.py"
+          },
+          {
+            "title": "requests.utils \u2014 Requests 2.21.0 documentation",
+            "url": "https://3.python-requests.org/_modules/requests/utils"
+          }
+        ]
+      },
+      {
+        "suite": "suite_a",
+        "query": "github urllib3 util url.py parse_url python",
+        "http_status": 200,
+        "latency_ms": 1922.0,
+        "result_count": 3,
+        "top_results": [
+          {
+            "title": "urllib3/src/urllib3/util/url.py at 1.24.3 \u00b7 urllib3/urllib3 \u00b7 GitHub",
+            "url": "https://github.com/urllib3/urllib3/blob/1.24.3/src/urllib3/util/url.py"
+          },
+          {
+            "title": "urllib3/urllib3/util/url.py at 1.21.1 \u00b7 urllib3/urllib3 \u00b7 GitHub",
+            "url": "https://github.com/urllib3/urllib3/blob/1.21.1/urllib3/util/url.py"
+          },
+          {
+            "title": "urllib.parse \u7528\u4e8e\u89e3\u6790 URL \u2014 Python 3.12.0a0 \u6587\u6863",
+            "url": "https://daobook.github.io/cpython/library/urllib.parse.html"
+          }
+        ]
+      },
+      {
+        "suite": "suite_a",
+        "query": "github pypa packaging version.py or specifiers.py python",
+        "http_status": 200,
+        "latency_ms": 1128.3,
+        "result_count": 3,
+        "top_results": [
+          {
+            "title": "packaging/src/packaging/version.py at main \u00b7 pypa/packaging \u00b7 GitHub",
+            "url": "https://github.com/pypa/packaging/blob/main/src/packaging/version.py"
+          },
+          {
+            "title": "GitHub - pypa/packaging: Core utilities for Python packages \u00b7 GitHub",
+            "url": "https://github.com/pypa/packaging"
+          },
+          {
+            "title": "packaging.python.org/source/specifications/dependency-specifiers.rst at main \u00b7 pypa/packaging.python.org \u00b7 GitHub",
+            "url": "https://github.com/pypa/packaging.python.org/blob/main/source/specifications/dependency-specifiers.rst"
+          }
+        ]
+      },
+      {
+        "suite": "suite_a",
+        "query": "github pallets itsdangerous serializer.py or timed.py python",
+        "http_status": 200,
+        "latency_ms": 1203.8,
+        "result_count": 3,
+        "top_results": [
+          {
+            "title": "itsdangerous/src/itsdangerous/timed.py at 2.0.0 \u00b7 pallets/itsdangerous \u00b7 GitHub",
+            "url": "https://github.com/pallets/itsdangerous/blob/2.0.0/src/itsdangerous/timed.py"
+          },
+          {
+            "title": "itsdangerous/src/itsdangerous/serializer.py at main \u00b7 pallets/itsdangerous \u00b7 GitHub",
+            "url": "https://github.com/pallets/itsdangerous/blob/main/src/itsdangerous/serializer.py"
+          },
+          {
+            "title": "itsdangerous/tests/test_itsdangerous/test_serializer.py at 2.0.0 \u00b7 pallets/itsdangerous \u00b7 GitHub",
+            "url": "https://github.com/pallets/itsdangerous/blob/2.0.0/tests/test_itsdangerous/test_serializer.py"
+          }
+        ]
+      },
+      {
+        "suite": "suite_a",
+        "query": "github encode httpx _urls.py or _models.py python",
+        "http_status": 200,
+        "latency_ms": 3532.2,
+        "result_count": 3,
+        "top_results": [
+          {
+            "title": "encode/httpx \u2014 codebase unpack",
+            "url": "https://codevetter.com/unpack/httpx"
+          },
+          {
+            "title": "httpx/httpx at master \u00b7 encode/httpx \u00b7 GitHub",
+            "url": "https://github.com/encode/httpx/tree/master/httpx"
+          },
+          {
+            "title": "Exception on URL with encoded emoji \u00b7 encode/httpx \u00b7 Discussion #2586 \u00b7 GitHub",
+            "url": "https://github.com/encode/httpx/discussions/2586"
+          }
+        ]
+      },
+      {
+        "suite": "suite_a",
+        "query": "github pallets click parser.py or formatting.py python",
+        "http_status": 200,
+        "latency_ms": 1228.1,
+        "result_count": 3,
+        "top_results": [
+          {
+            "title": "GitHub - pallets/click: Python composable command line interface toolkit \u00b7 GitHub",
+            "url": "https://github.com/pallets/click"
+          },
+          {
+            "title": "Click GitHub Tutorial: Package a Native Python CLI with Entry Points and Auto Help",
+            "url": "https://www.youtube.com/watch?v=_7VWYVNrLXQ"
+          },
+          {
+            "title": "click/docs/index.rst at main \u00b7 pallets/click \u00b7 GitHub",
+            "url": "https://github.com/pallets/click/blob/master/docs/index.rst"
+          }
+        ]
+      },
+      {
+        "suite": "suite_a",
+        "query": "github python-semver semver version.py or croniter python",
+        "http_status": 200,
+        "latency_ms": 1009.2,
+        "result_count": 3,
+        "top_results": [
+          {
+            "title": "croniter/CHANGELOG.rst at main \u00b7 pallets-eco/croniter \u00b7 GitHub",
+            "url": "https://github.com/kiorky/croniter/blob/master/CHANGELOG.rst"
+          },
+          {
+            "title": "GitHub - python-poetry/semver: A semantic versioning library for Python \u00b7 GitHub",
+            "url": "https://github.com/python-poetry/semver"
+          },
+          {
+            "title": "Create a Crypto Portfolio Dashboard (Python Guide)",
+            "url": "https://www.coingecko.com/learn/crypto-portfolio-dashboard-python"
+          }
+        ]
+      },
+      {
+        "suite": "suite_b",
+        "query": "github modelcontextprotocol servers filesystem github postgres tool schema",
+        "http_status": 200,
+        "latency_ms": 1112.6,
+        "result_count": 3,
+        "top_results": [
+          {
+            "title": "Postgres MCP Server for Claude Code",
+            "url": "https://skillselion.com/mcp/tool/io.github.marcelo-ochoa/postgres"
+          },
+          {
+            "title": "servers-archived/src/postgres at 9be4674d1ddf8c469e6461a27a337eeb65f76c2e \u00b7 modelcontextprotocol/servers-archived \u00b7 GitHub",
+            "url": "https://github.com/modelcontextprotocol/servers-archived/tree/HEAD/src/postgres"
+          },
+          {
+            "title": "@modelcontextprotocol/server-postgres - npm",
+            "url": "https://www.npmjs.com/package/@modelcontextprotocol/server-postgres"
+          }
+        ]
+      },
+      {
+        "suite": "suite_b",
+        "query": "OWASP LLM01 prompt injection indirect tool call examples",
+        "http_status": 200,
+        "latency_ms": 1312.5,
+        "result_count": 3,
+        "top_results": [
+          {
+            "title": "Defending AI Agents Against Indirect Prompt Injection & Tool Output Poisoning (OWASP LLM01 Guide) - DEV Community",
+            "url": "https://dev.to/abhinavm945/defending-ai-agents-against-indirect-prompt-injection-tool-output-poisoning-owasp-llm01-guide-150m"
+          },
+          {
+            "title": "What Is Prompt Injection (OWASP LLM01): Techniques, Examples, and Defenses",
+            "url": "https://www.picussecurity.com/resource/blog/what-is-prompt-injection-owasp-llm01-techniques-examples-and-defenses"
+          },
+          {
+            "title": "OWASP LLM Top 10 Prompt Injection (LLM01:2025) Explained",
+            "url": "https://promptinjection.report/posts/owasp-llm-top-10-prompt-injection"
+          }
+        ]
+      },
+      {
+        "suite": "suite_b",
+        "query": "OpenAPI 3.0 specification examples GitHub Stripe Slack REST API schema",
+        "http_status": 200,
+        "latency_ms": 1148.0,
+        "result_count": 3,
+        "top_results": [
+          {
+            "title": "openapi/latest at master \u00b7 stripe/openapi \u00b7 GitHub",
+            "url": "https://github.com/stripe/openapi/tree/master/latest"
+          },
+          {
+            "title": "Stripes OpenAPI Is Available On Github In Version 3.0 - API Evangelist",
+            "url": "https://apievangelist.com/2017/11/12/stripes-openapi-is-available-on-github-in-version-30"
+          },
+          {
+            "title": "GitHub - stripe/openapi: An OpenAPI specification for the Stripe API. \u00b7 GitHub",
+            "url": "https://github.com/stripe/openapi"
+          }
+        ]
+      },
+      {
+        "suite": "suite_b",
+        "query": "modelcontextprotocol specification tools json schema",
+        "http_status": 200,
+        "latency_ms": 877.9,
+        "result_count": 3,
+        "top_results": [
+          {
+            "title": "\u5de5\u5177 - \u6a21\u578b\u4e0a\u4e0b\u6587\u534f\u8bae (Model Context Protocol) - MCP \u6a21\u578b\u4e0a\u4e0b\u6587\u534f\u8bae",
+            "url": "https://modelcontextprotocol.com.cn/specification/2025-11-25/server/tools"
+          },
+          {
+            "title": "Overview - Model Context Protocol",
+            "url": "https://modelcontextprotocol.io/specification/2025-11-25/basic"
+          },
+          {
+            "title": "Overview - Model Context Protocol",
+            "url": "https://modelcontextprotocol.io/specification/draft/basic"
+          }
+        ]
+      }
+    ]
+  },
+  "firecrawl": {
+    "urls_attempted": 35,
+    "urls_succeeded": 35,
+    "suite_a_succeeded": 25,
+    "suite_b_succeeded": 10,
+    "credits_before": 10743,
+    "credits_after": 10708,
+    "credits_consumed": 35,
+    "artifacts": [
+      {
+        "suite": "suite_a",
+        "repo": "pallets/werkzeug",
+        "license": "BSD-3-Clause",
+        "topic": "safe_join_path_traversal",
+        "url": "https://raw.githubusercontent.com/pallets/werkzeug/main/src/werkzeug/security.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "a076684537b8d43a2a9647879062643c96f1d46d04fd959aba820957cfbac820",
+        "raw_markdown_bytes": 7380,
+        "title": "safe_join_path_traversal",
+        "latency_ms": 543.5,
+        "fetched_at_utc": "2026-12-07T00:59:01.349778+00:00",
+        "excerpt_preview": "from __future__ import annotations  import hashlib import hmac import os import posixpath import secrets  DEFAULT_PBKDF2_ITERATIONS = 1_000_000  _os_alt_seps: list[str] = list(     sep for sep in [os.sep, os.altsep] if sep is not None and sep != \"/\" ) # https://chrisdenton.github"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "psf/requests",
+        "license": "Apache-2.0",
+        "topic": "parse_header_links",
+        "url": "https://raw.githubusercontent.com/psf/requests/main/src/requests/utils.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "b879cb3f671cf1c28e8ff9b2b02151bcdb8974b4820a514cfdd1f5a038443cd2",
+        "raw_markdown_bytes": 36061,
+        "title": "parse_header_links",
+        "latency_ms": 1759.7,
+        "fetched_at_utc": "2026-12-07T00:59:02.566213+00:00",
+        "excerpt_preview": "\"\"\" requests.utils ~~~~~~~~~~~~~~  This module provides utility functions that are used within Requests that are also useful for external consumption. \"\"\"  from __future__ import annotations  import codecs import contextlib import io import os import re import socket import struc"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "urllib3/urllib3",
+        "license": "MIT",
+        "topic": "parse_url_normalization",
+        "url": "https://raw.githubusercontent.com/urllib3/urllib3/main/src/urllib3/util/url.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "b2fda11a5cab9671d4ba3f519529073b257d4383ca51f7b91b946f138ea495b4",
+        "raw_markdown_bytes": 20262,
+        "title": "parse_url_normalization",
+        "latency_ms": 758.6,
+        "fetched_at_utc": "2026-12-07T00:59:01.565612+00:00",
+        "excerpt_preview": "from __future__ import annotations  import re import typing from functools import partial from urllib.parse import unquote as _unquote  from ..exceptions import LocationParseError from .util import to_str  # We only want to normalize urls with an HTTP(S) scheme. # urllib3 infers "
+      },
+      {
+        "suite": "suite_a",
+        "repo": "pypa/packaging",
+        "license": "Apache-2.0/BSD",
+        "topic": "version_comparison",
+        "url": "https://raw.githubusercontent.com/pypa/packaging/main/src/packaging/version.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "d3cd6d9d4b20aa3e85e6a768a3fdc4c799862055d3e16ad3c544e9495e54f859",
+        "raw_markdown_bytes": 39799,
+        "title": "version_comparison",
+        "latency_ms": 540.2,
+        "fetched_at_utc": "2026-12-07T00:59:01.347261+00:00",
+        "excerpt_preview": "# This file is dual licensed under the terms of the Apache License, Version # 2.0, and the BSD License. See the LICENSE file in the root of this repository # for complete details. \"\"\" .. testsetup::      from packaging.version import parse, normalize_pre, Version, _cmpkey \"\"\"  fr"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "pallets/itsdangerous",
+        "license": "BSD-3-Clause",
+        "topic": "url_safe_serializer",
+        "url": "https://raw.githubusercontent.com/pallets/itsdangerous/main/src/itsdangerous/encoding.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "c304f3e6aff7ccb71a01dba793afef4a84adc06a9859edf4ed997f53ceda4453",
+        "raw_markdown_bytes": 1409,
+        "title": "url_safe_serializer",
+        "latency_ms": 930.1,
+        "fetched_at_utc": "2026-12-07T00:59:01.737348+00:00",
+        "excerpt_preview": "from __future__ import annotations  import base64 import string import struct import typing as t  from .exc import BadData   def want_bytes(     s: str | bytes, encoding: str = \"utf-8\", errors: str = \"strict\" ) -> bytes:     if isinstance(s, str):         s = s.encode(encoding, e"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "pallets/markupsafe",
+        "license": "BSD-3-Clause",
+        "topic": "html_striptags",
+        "url": "https://raw.githubusercontent.com/pallets/markupsafe/main/src/markupsafe/__init__.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "310afadaabdd94a53d5b57c84cbd56b1ebe1877454be8ba986237d142e533df0",
+        "raw_markdown_bytes": 12842,
+        "title": "html_striptags",
+        "latency_ms": 537.9,
+        "fetched_at_utc": "2026-12-07T00:59:01.886101+00:00",
+        "excerpt_preview": "from __future__ import annotations  import collections.abc as cabc import string import typing as t  try:     from ._speedups import _escape_inner except ImportError:     from ._native import _escape_inner  if t.TYPE_CHECKING:     import typing_extensions as te   class _HasHTML(t"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "pallets/click",
+        "license": "BSD-3-Clause",
+        "topic": "option_split_parser",
+        "url": "https://raw.githubusercontent.com/pallets/click/main/src/click/formatting.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "421994c476e0108d521f7c20da7a407a28425dd81afbfe8298bf59d3faf6580f",
+        "raw_markdown_bytes": 10896,
+        "title": "option_split_parser",
+        "latency_ms": 1496.0,
+        "fetched_at_utc": "2026-12-07T00:59:02.846113+00:00",
+        "excerpt_preview": "from __future__ import annotations  import collections.abc as cabc from contextlib import contextmanager from gettext import gettext as _  from ._compat import term_len from .parser import _split_opt  # Can force a width.  This is used by the test system FORCED_WIDTH: int | None "
+      },
+      {
+        "suite": "suite_a",
+        "repo": "encode/httpx",
+        "license": "BSD-3-Clause",
+        "topic": "query_params_encoding",
+        "url": "https://raw.githubusercontent.com/encode/httpx/master/httpx/_urlparse.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "640987e3b38d7e4c6bae3f8f3d88467a21e36fa0232824be00d58837838bfca6",
+        "raw_markdown_bytes": 18546,
+        "title": "query_params_encoding",
+        "latency_ms": 457.8,
+        "fetched_at_utc": "2026-12-07T00:59:02.023688+00:00",
+        "excerpt_preview": "\"\"\" An implementation of `urlparse` that provides URL validation and normalization as described by RFC3986.  We rely on this implementation rather than the one in Python's stdlib, because:  * It provides more complete URL validation. * It properly differentiates between an empty "
+      },
+      {
+        "suite": "suite_a",
+        "repo": "tkem/cachetools",
+        "license": "MIT",
+        "topic": "ttl_cache_eviction",
+        "url": "https://raw.githubusercontent.com/tkem/cachetools/master/src/cachetools/__init__.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "78f7a79ebf56f693edc3816cd5c69f50ab0a212ddeb0489edd8a7c2024326fc6",
+        "raw_markdown_bytes": 28499,
+        "title": "ttl_cache_eviction",
+        "latency_ms": 445.0,
+        "fetched_at_utc": "2026-12-07T00:59:02.182414+00:00",
+        "excerpt_preview": "\"\"\"Extensible memoizing collections and decorators.\"\"\"  __all__ = (     \"Cache\",     \"CacheInfo\",     \"FIFOCache\",     \"LFUCache\",     \"LRUCache\",     \"RRCache\",     \"TLRUCache\",     \"TTLCache\",     \"cached\",     \"cachedmethod\", )  __version__ = \"8.0.5\"  import collections import"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "jd/tenacity",
+        "license": "Apache-2.0",
+        "topic": "exponential_backoff_wait",
+        "url": "https://raw.githubusercontent.com/jd/tenacity/main/tenacity/wait.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "fab8c53ae00dda64008a70c03654f22e059f3d697c3c8a6029513910fa7179fc",
+        "raw_markdown_bytes": 11543,
+        "title": "exponential_backoff_wait",
+        "latency_ms": 469.2,
+        "fetched_at_utc": "2026-12-07T00:59:02.355481+00:00",
+        "excerpt_preview": "# Copyright 2016\u20132021 Julien Danjou # Copyright 2016 Joshua Harlow # Copyright 2013-2014 Ray Holder # # Licensed under the Apache License, Version 2.0 (the \"License\"); # you may not use this file except in compliance with the License. # You may obtain a copy of the License at # #"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "hukkin/tomli",
+        "license": "MIT",
+        "topic": "toml_datetime_parse",
+        "url": "https://raw.githubusercontent.com/hukkin/tomli/master/src/tomli/_re.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "a12359fe294523a72112e434d58452a14c9d050affa2417f9927474e4166bfdd",
+        "raw_markdown_bytes": 3396,
+        "title": "toml_datetime_parse",
+        "latency_ms": 994.2,
+        "fetched_at_utc": "2026-12-07T01:00:02.100846+00:00",
+        "excerpt_preview": "# SPDX-License-Identifier: MIT # SPDX-FileCopyrightText: 2021 Taneli Hukkinen # Licensed to PSF under a Contributor Agreement.  from __future__ import annotations  from datetime import date, datetime, time, timedelta, timezone, tzinfo from functools import lru_cache import re  TY"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "jmespath/jmespath.py",
+        "license": "MIT",
+        "topic": "jmespath_lexer_tokens",
+        "url": "https://raw.githubusercontent.com/jmespath/jmespath.py/develop/jmespath/lexer.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "2c4dfe74cef99f2f51311f265e65a528a453225cfc9e3bd6cfe33edb2e2de560",
+        "raw_markdown_bytes": 8574,
+        "title": "jmespath_lexer_tokens",
+        "latency_ms": 399.1,
+        "fetched_at_utc": "2026-12-07T01:00:08.702478+00:00",
+        "excerpt_preview": "import string import warnings from json import loads  from jmespath.exceptions import LexerError, EmptyExpressionError   class Lexer(object):     START_IDENTIFIER = set(string.ascii_letters + '_')     VALID_IDENTIFIER = set(string.ascii_letters + string.digits + '_')     VALID_NU"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "andialbrecht/sqlparse",
+        "license": "BSD-3-Clause",
+        "topic": "sql_identifier_split",
+        "url": "https://raw.githubusercontent.com/andialbrecht/sqlparse/master/sqlparse/utils.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "218130ea1c50b9df5979f02b938d808ca5dffd5f78d61e05a5be858008dcd7d9",
+        "raw_markdown_bytes": 3702,
+        "title": "sql_identifier_split",
+        "latency_ms": 427.3,
+        "fetched_at_utc": "2026-12-07T01:00:15.334993+00:00",
+        "excerpt_preview": "# # Copyright (C) 2009-2020 the sqlparse authors and contributors # <see AUTHORS file> # # This module is part of python-sqlparse and is released under # the BSD License: https://opensource.org/licenses/BSD-3-Clause  import itertools import re from collections import deque from c"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "un33k/python-slugify",
+        "license": "MIT",
+        "topic": "unicode_slugify",
+        "url": "https://raw.githubusercontent.com/un33k/python-slugify/master/slugify/slugify.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "6b3adda579f7ddf50abda67b5ab8238f525502b69b42553c63b26b1c8311c41d",
+        "raw_markdown_bytes": 11610,
+        "title": "unicode_slugify",
+        "latency_ms": 434.8,
+        "fetched_at_utc": "2026-12-07T01:00:21.973012+00:00",
+        "excerpt_preview": "from __future__ import annotations  import re import unicodedata from collections.abc import Iterable from html.entities import name2codepoint from importlib import import_module from typing import Literal  from ._legacy import slugify as _legacy_slugify, smart_truncate  __all__ "
+      },
+      {
+        "suite": "suite_a",
+        "repo": "python-humanize/humanize",
+        "license": "MIT",
+        "topic": "naturalsize_bytes",
+        "url": "https://raw.githubusercontent.com/python-humanize/humanize/main/src/humanize/filesize.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "f402b006fa15c56679b076e2e48010c512c937c6ecd8923ae511198ce5ab92f1",
+        "raw_markdown_bytes": 3000,
+        "title": "naturalsize_bytes",
+        "latency_ms": 425.4,
+        "fetched_at_utc": "2026-12-07T01:00:28.600509+00:00",
+        "excerpt_preview": "\"\"\"Bits and bytes related humanization.\"\"\"  from __future__ import annotations  __lazy_modules__ = {\"humanize.i18n\"}  from humanize.i18n import _gettext as _ from humanize.i18n import _gettext_noop as N_  suffixes = {     \"decimal\": (         N_(\"kB\"),         N_(\"MB\"),         N"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "python-semver/python-semver",
+        "license": "BSD-3-Clause",
+        "topic": "semver_prerelease",
+        "url": "https://raw.githubusercontent.com/python-semver/python-semver/master/src/semver/version.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "b3b29235acca11c7c4b8399b292cdc52b1caa09683ec582ae7ce1d60fb5ef5c4",
+        "raw_markdown_bytes": 35246,
+        "title": "semver_prerelease",
+        "latency_ms": 710.4,
+        "fetched_at_utc": "2026-12-07T01:00:35.516087+00:00",
+        "excerpt_preview": "\"\"\"Version handling by a semver compatible version class.\"\"\"  import operator import re import unicodedata import warnings from functools import wraps from typing import (     Any,     Callable,     ClassVar,     Collection,     Dict,     Final,     Iterable,     Optional,     Pa"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "python-validators/validators",
+        "license": "MIT",
+        "topic": "domain_ipv4_validator",
+        "url": "https://raw.githubusercontent.com/python-validators/validators/master/src/validators/domain.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "686257ce3287f968b694d6cb2991ca7f064ce63a30723489099861ae7e128a9c",
+        "raw_markdown_bytes": 4630,
+        "title": "domain_ipv4_validator",
+        "latency_ms": 1523.2,
+        "fetched_at_utc": "2026-12-07T01:00:43.244543+00:00",
+        "excerpt_preview": "\"\"\"Domain.\"\"\"  # standard from os import environ from pathlib import Path import re from stringprep import in_table_b1 from typing import Optional, Set from unicodedata import normalize  # local from .utils import validator   class _IanaTLD:     \"\"\"Read IANA TLDs, and optionally "
+      },
+      {
+        "suite": "suite_a",
+        "repo": "more-itertools/more-itertools",
+        "license": "MIT",
+        "topic": "chunked_windowed_iter",
+        "url": "https://raw.githubusercontent.com/more-itertools/more-itertools/master/more_itertools/more.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "149152c8dc6b483862a8cfc81410334f6cdb97a1e1a50abe8ec8e9482938ce92",
+        "raw_markdown_bytes": 176444,
+        "title": "chunked_windowed_iter",
+        "latency_ms": 924.6,
+        "fetched_at_utc": "2026-12-07T01:00:50.371375+00:00",
+        "excerpt_preview": "__lazy_modules__ = frozenset({'queue', 'threading'})  import math import types  from collections import Counter, defaultdict, deque from collections.abc import Sequence from contextlib import suppress from functools import cached_property, partial, wraps from heapq import heapify"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "mahmoud/boltons",
+        "license": "BSD-3-Clause",
+        "topic": "remap_nested_dict",
+        "url": "https://raw.githubusercontent.com/mahmoud/boltons/master/boltons/strutils.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "0ec4e98a5fa6368199915d0f488b129e4e5cb8d330b6663d76a79992beb15dd3",
+        "raw_markdown_bytes": 48067,
+        "title": "remap_nested_dict",
+        "latency_ms": 613.0,
+        "fetched_at_utc": "2026-12-07T01:00:57.188819+00:00",
+        "excerpt_preview": "# Copyright (c) 2013, Mahmoud Hashemi # # Redistribution and use in source and binary forms, with or without # modification, are permitted provided that the following conditions are # met: # #    * Redistributions of source code must retain the above copyright #      notice, this"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "gruns/furl",
+        "license": "Unlicense",
+        "topic": "path_segment_normalize",
+        "url": "https://raw.githubusercontent.com/gruns/furl/master/furl/furl.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "9d01622ed58032d0ca2618b723be1865e703e46eb3858a8360cc8d89e37fb1c8",
+        "raw_markdown_bytes": 63808,
+        "title": "path_segment_normalize",
+        "latency_ms": 648.6,
+        "fetched_at_utc": "2026-12-07T01:01:04.042412+00:00",
+        "excerpt_preview": "# -*- coding: utf-8 -*-  # # furl - URL manipulation made simple. # # Ansgar Grunseid # grunseid.com # grunseid@gmail.com # # License: Build Amazing Things (Unlicense) #  import re import abc import warnings from copy import deepcopy from posixpath import normpath  import six fro"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "dateutil/dateutil",
+        "license": "Apache-2.0/BSD",
+        "topic": "isoparse_timezone",
+        "url": "https://raw.githubusercontent.com/dateutil/dateutil/master/src/dateutil/parser/isoparser.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "88959a16440e0e97a57bbd1256ce942bc167d7e80d1397cb55200bdf0fb96dfd",
+        "raw_markdown_bytes": 13777,
+        "title": "isoparse_timezone",
+        "latency_ms": 449.5,
+        "fetched_at_utc": "2026-12-07T01:01:10.696218+00:00",
+        "excerpt_preview": "\"\"\" This module offers a parser for ISO-8601 strings  It is intended to support all valid date, time and datetime formats per the ISO-8601 specification.  ..versionadded:: 2.7.0 \"\"\" from datetime import datetime, timedelta, time, date import calendar from dateutil import tz  from"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "marshmallow-code/marshmallow",
+        "license": "MIT",
+        "topic": "field_range_validate",
+        "url": "https://raw.githubusercontent.com/marshmallow-code/marshmallow/dev/src/marshmallow/validate.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "5c0cf010327df33cd8239026aa7a45c4a69b060401dde3daaf3869feabdc0278",
+        "raw_markdown_bytes": 24880,
+        "title": "field_range_validate",
+        "latency_ms": 461.6,
+        "fetched_at_utc": "2026-12-07T01:01:17.360771+00:00",
+        "excerpt_preview": "\"\"\"Validation classes for various types of data.\"\"\"  from __future__ import annotations  import re import typing from abc import ABC, abstractmethod from operator import attrgetter  from marshmallow.exceptions import ValidationError  if typing.TYPE_CHECKING:     from marshmallow "
+      },
+      {
+        "suite": "suite_a",
+        "repo": "pallets/jinja",
+        "license": "BSD-3-Clause",
+        "topic": "template_filter_truncate",
+        "url": "https://raw.githubusercontent.com/pallets/jinja/main/src/jinja2/filters.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "4710ac67c53b98a3a98182852379cd9b2a00a6e9cc957a6ac598e3767f45836f",
+        "raw_markdown_bytes": 54599,
+        "title": "template_filter_truncate",
+        "latency_ms": 582.8,
+        "fetched_at_utc": "2026-12-07T01:01:24.148910+00:00",
+        "excerpt_preview": "\"\"\"Built-in template filters used with the ``|`` operator.\"\"\"  import math import random import re import typing import typing as t from collections import abc from inspect import getattr_static from itertools import chain from itertools import groupby  from markupsafe import esc"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "python-attrs/attrs",
+        "license": "MIT",
+        "topic": "attrs_validators_and",
+        "url": "https://raw.githubusercontent.com/python-attrs/attrs/main/src/attr/validators.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "04df88cefdc8a7176b800c5d35df3bcae0a43d9c303362fc15b783cef53517c5",
+        "raw_markdown_bytes": 21903,
+        "title": "attrs_validators_and",
+        "latency_ms": 524.2,
+        "fetched_at_utc": "2026-12-07T01:01:30.877374+00:00",
+        "excerpt_preview": "# SPDX-License-Identifier: MIT  \"\"\" Commonly useful validators. \"\"\"  import operator import re  from contextlib import contextmanager from re import Pattern  from ._config import get_run_validators, set_run_validators from ._make import _AndValidator, and_, attrib, attrs from .co"
+      },
+      {
+        "suite": "suite_a",
+        "repo": "yaml/pyyaml",
+        "license": "MIT",
+        "topic": "yaml_scalar_resolver",
+        "url": "https://raw.githubusercontent.com/yaml/pyyaml/main/lib/yaml/resolver.py",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "f4bf9561f9b89961f1503d558385fbae30d12bfed565de9bf76c33abb63620a6",
+        "raw_markdown_bytes": 9004,
+        "title": "yaml_scalar_resolver",
+        "latency_ms": 475.1,
+        "fetched_at_utc": "2026-12-07T01:01:37.555123+00:00",
+        "excerpt_preview": " __all__ = ['BaseResolver', 'Resolver']  from .error import * from .nodes import *  import re  class ResolverError(YAMLError):     pass  class BaseResolver:      DEFAULT_SCALAR_TAG = 'tag:yaml.org,2002:str'     DEFAULT_SEQUENCE_TAG = 'tag:yaml.org,2002:seq'     DEFAULT_MAPPING_TA"
+      },
+      {
+        "suite": "suite_b",
+        "repo": "modelcontextprotocol/servers",
+        "license": "MIT",
+        "topic": "mcp_filesystem_server",
+        "url": "https://raw.githubusercontent.com/modelcontextprotocol/servers/main/src/filesystem/README.md",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "38b722327bc30ce5a53550110532035d23b780c6d06ca47b7ef4bd53da3ecd77",
+        "raw_markdown_bytes": 42461,
+        "title": "mcp_filesystem_server",
+        "latency_ms": 394.0,
+        "fetched_at_utc": "2026-12-07T01:01:44.154390+00:00",
+        "excerpt_preview": "# Filesystem MCP Server  Node.js server implementing Model Context Protocol (MCP) for filesystem operations.  Published on npm as [`@modelcontextprotocol/server-filesystem`](https://www.npmjs.com/package/@modelcontextprotocol/server-filesystem).  ## Features  - Read/write files -"
+      },
+      {
+        "suite": "suite_b",
+        "repo": "modelcontextprotocol/servers",
+        "license": "MIT",
+        "topic": "mcp_git_server",
+        "url": "https://raw.githubusercontent.com/modelcontextprotocol/servers/main/src/git/README.md",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "e9c19ccd45e4a0e0b89d49e89e61a0b7e91c61c11b97a11d44f770e9d105645f",
+        "raw_markdown_bytes": 44403,
+        "title": "mcp_git_server",
+        "latency_ms": 878.5,
+        "fetched_at_utc": "2026-12-07T01:01:51.238243+00:00",
+        "excerpt_preview": "# mcp-server-git: A git MCP server  <!-- mcp-name: io.github.modelcontextprotocol/server-git -->  ## Overview  A Model Context Protocol server for Git repository interaction and automation. This server provides tools to read, search, and manipulate Git repositories via Large Lang"
+      },
+      {
+        "suite": "suite_b",
+        "repo": "modelcontextprotocol/servers",
+        "license": "MIT",
+        "topic": "mcp_fetch_server",
+        "url": "https://raw.githubusercontent.com/modelcontextprotocol/servers/main/src/fetch/README.md",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "df1357281c9d05201f830367b740814c1b38dd6fe152ca4a240a7da543a4ec94",
+        "raw_markdown_bytes": 26543,
+        "title": "mcp_fetch_server",
+        "latency_ms": 282.6,
+        "fetched_at_utc": "2026-12-07T01:01:57.726282+00:00",
+        "excerpt_preview": "# Fetch MCP Server  <!-- mcp-name: io.github.modelcontextprotocol/server-fetch -->  A Model Context Protocol server that provides web content fetching capabilities. This server enables LLMs to retrieve and process content from web pages, converting HTML to markdown for easier con"
+      },
+      {
+        "suite": "suite_b",
+        "repo": "modelcontextprotocol/servers",
+        "license": "MIT",
+        "topic": "mcp_memory_server",
+        "url": "https://raw.githubusercontent.com/modelcontextprotocol/servers/main/src/memory/README.md",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "bda8377b02b9aa5befbeeddf5dad982e484bba015c7f96887f4acb32fab8eefc",
+        "raw_markdown_bytes": 28481,
+        "title": "mcp_memory_server",
+        "latency_ms": 476.5,
+        "fetched_at_utc": "2026-12-07T01:02:04.406717+00:00",
+        "excerpt_preview": "# Knowledge Graph Memory Server  A basic implementation of persistent memory using a local knowledge graph. This lets Claude remember information about the user across chats.  Published on npm as [`@modelcontextprotocol/server-memory`](https://www.npmjs.com/package/@modelcontextp"
+      },
+      {
+        "suite": "suite_b",
+        "repo": "modelcontextprotocol/servers",
+        "license": "MIT",
+        "topic": "mcp_everything_server",
+        "url": "https://raw.githubusercontent.com/modelcontextprotocol/servers/main/src/everything/README.md",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "14f9f28ded97568283a34e88016877f702732a3fe37d5808ae5974a0c0b4f4d2",
+        "raw_markdown_bytes": 13742,
+        "title": "mcp_everything_server",
+        "latency_ms": 544.3,
+        "fetched_at_utc": "2026-12-07T01:02:11.156422+00:00",
+        "excerpt_preview": "# Everything MCP Server  **[Architecture](docs/architecture.md) | [Project Structure](docs/structure.md) | [Startup Process](docs/startup.md) | [Server Features](docs/features.md) | [Extension Points](docs/extension.md) | [How It Works](docs/how-it-works.md)**  This MCP server at"
+      },
+      {
+        "suite": "suite_b",
+        "repo": "modelcontextprotocol/specification",
+        "license": "MIT",
+        "topic": "mcp_tools_spec",
+        "url": "https://modelcontextprotocol.io/specification/2025-03-26/server/tools",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "efe45e75cd7006859607db350054d28fe639efc80fe5c01b7c088a2e84923aff",
+        "raw_markdown_bytes": 94683,
+        "title": "Tools - Model Context Protocol",
+        "latency_ms": 526.1,
+        "fetched_at_utc": "2026-12-07T01:02:17.884369+00:00",
+        "excerpt_preview": "> ## Documentation Index > > Fetch the complete documentation index at: [/llms.txt](https://modelcontextprotocol.io/llms.txt) > > Use this file to discover all available pages before exploring further.  [Skip to main content](https://modelcontextprotocol.io/specification/2025-03-"
+      },
+      {
+        "suite": "suite_b",
+        "repo": "OWASP/www-project-top-10-for-large-language-model-applications",
+        "license": "CC-BY-SA-4.0",
+        "topic": "owasp_llm01_prompt_injection",
+        "url": "https://genai.owasp.org/llmrisk/llm01-prompt-injection/",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "7c92569d71030d8a05c0f59bb07603e98f2448d2b0bb5458974d4a931a879c37",
+        "raw_markdown_bytes": 20724,
+        "title": "LLM01:2025 Prompt Injection - OWASP Gen AI Security Project",
+        "latency_ms": 255.1,
+        "fetched_at_utc": "2026-12-07T01:02:24.341630+00:00",
+        "excerpt_preview": "[Skip to content](https://genai.owasp.org/llmrisk/llm01-prompt-injection/#content \"Skip to content\")  # [Join us in London, Black Hat Week on 12/9/2026 \u2013 Agentic AI Security Summit Europe 2026](https://genai.owasp.org/event/genai-project-agentic-ai-security-summit-europe-2026/)  "
+      },
+      {
+        "suite": "suite_b",
+        "repo": "OAI/OpenAPI-Specification",
+        "license": "Apache-2.0",
+        "topic": "openapi_petstore_schema",
+        "url": "https://raw.githubusercontent.com/OAI/OpenAPI-Specification/main/examples/v3.0/petstore-expanded.yaml",
+        "firecrawl_http_status": 200,
+        "source_http_status": 404,
+        "success": true,
+        "sha256_raw_markdown": "085299fa63d15c9a18a8dd8b2909663e0e329d2869b53da661ff1ad9d1a40555",
+        "raw_markdown_bytes": 232,
+        "title": "openapi_petstore_schema",
+        "latency_ms": 490.5,
+        "fetched_at_utc": "2026-12-07T01:02:31.037904+00:00",
+        "excerpt_preview": "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta name=\"color-scheme\" content=\"light dark\"></head><body><pre style=\"word-wrap: break-word; white-space: pre-wrap;\">404: Not Found</pre></body></html>"
+      },
+      {
+        "suite": "suite_b",
+        "repo": "stripe/openapi",
+        "license": "MIT",
+        "topic": "stripe_openapi_readme",
+        "url": "https://raw.githubusercontent.com/stripe/openapi/master/README.md",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "1712af062b2f6f3939c2908147fba081c0497e471d6b204e45a5a873051ad8e2",
+        "raw_markdown_bytes": 4218,
+        "title": "stripe_openapi_readme",
+        "latency_ms": 384.4,
+        "fetched_at_utc": "2026-12-07T01:02:37.631830+00:00",
+        "excerpt_preview": "# Stripe's OpenAPI Specification  This repository contains [OpenAPI specifications][openapi] for Stripe's API.  [Changelog](https://github.com/stripe/openapi/releases/)  ## Directory Structure  | Directory | Description | |-----------|-------------| | [`/latest/`](./latest/) | **"
+      },
+      {
+        "suite": "suite_b",
+        "repo": "github/rest-api-description",
+        "license": "MIT",
+        "topic": "github_openapi_readme",
+        "url": "https://raw.githubusercontent.com/github/rest-api-description/main/README.md",
+        "firecrawl_http_status": 200,
+        "source_http_status": 200,
+        "success": true,
+        "sha256_raw_markdown": "dfb5896f8c1e3763c3f203eb5e40e1fcf2a3a7c3463d16ef1e34085335b213ea",
+        "raw_markdown_bytes": 3795,
+        "title": "github_openapi_readme",
+        "latency_ms": 523.0,
+        "fetched_at_utc": "2026-12-07T01:02:44.358372+00:00",
+        "excerpt_preview": "# GitHub's REST API OpenAPI Description  This repository contains [OpenAPI](https://www.openapis.org/) descriptions for [GitHub's REST API](https://docs.github.com/rest).  ## What is OpenAPI?  From the [OpenAPI Specification](https://github.com/OAI/OpenAPI-Specification):  > The "
+      }
+    ]
+  }
+}
