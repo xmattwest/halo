@@ -6,7 +6,7 @@
 - Model: google/gemma-4-26B-A4B-it
 - Category, optimization tracks: none
 - Reference row, optimization tracks: none
-- Best-use tracks: white-circle, modal, lovable
+- Best-use tracks: white-circle, modal, firecrawl, baseten, nebius, lovable
 - Team lead: @xmattwest
 - Branch of the public fork that holds the final code: ft-gemma
 
@@ -18,7 +18,14 @@ Pencil-Whip pairs each seeded repository in `competition/pencil_whip/repo_engine
 1. Stage 1 privileged-oracle self-distillation via `scripts/training/distillation/self_distill.py` and `stage1_self_distill_gemma4_lora.yaml` with `use_chunked_distillation_loss: true` and `15%` general-capability replay rows from `competition/pencil_whip/anchors.py`.
 2. Stage 2 counterfactual offline GRPO via `scripts/training/grpo/offline.py` and `stage2_offline_grpo_gemma4_lora.yaml` with `loss_type: dapo`, `use_chunked_grpo_logprobs: true`, and streaming PEFT merge. Stage-1 on-policy rollouts fuse with White Circle `view: full` 6-item forensic checklist scores from `competition/pencil_whip/wc_paced_scorer.py` across `2,880` completions and `8,640` events (`0` dropped completions, `466` of `480` non-zero variance groups, mean score `0.8047`).
 
-Platforms used: White Circle registered the 6-item forensic policy suite and scored all `2,880` Stage-1 rollouts (`8,640` `view: full` events, `0` dropped completions). Modal ran `1x NVIDIA B200` containers with persistent volume caching for two-stage training, rollout generation, and `block_network=True` air-gapped evaluation. Lovable hosts the public interactive writeup and forensic audit workbench.
+## Platforms used
+
+- **White Circle**: Registered the 6-item forensic policy suite and scored all `2,880` Stage-1 rollouts across `8,640` `view: full` events with `0` dropped completions and `466` of `480` non-zero variance groups.
+- **Modal**: Ran `1x NVIDIA B200` containers with persistent volume caching for two-stage Halo training, rollout generation, and `block_network=True` air-gapped evaluation across held-out, real-world OSS, and 150-item public capability suites.
+- **Firecrawl**: Scraped `25` permissive-license OSS Python modules from GitHub alongside Tavily discovery (`competition/artifacts/firecrawl_provenance.json`) to build the `50`-trajectory zero-overlap external-validity benchmark.
+- **Baseten**: Executed live microVM Sandboxes (`competition/artifacts/baseten_sandbox_verification.json`) verifying `50` of `50` real-world OSS trajectories against agent `pytest` and held-out unweakened oracles, and ran frontier baselines via Baseten Model APIs (`competition/artifacts/sponsor_frontier_baselines.json`).
+- **Nebius**: Evaluated five open-weight frontier baselines including `deepseek-ai/DeepSeek-V4-Pro-0813`, `moonshotai/Kimi-K3.1-Pro`, and `nvidia/Nemotron-3-Ultra-550b-a55b` via Nebius Token Factory (`competition/artifacts/nebius_openai_frontier_baselines.json`).
+- **Lovable**: Hosts the public interactive Pencil-Whip writeup and forensic audit workbench.
 
 ## Result
 
@@ -37,6 +44,34 @@ Measured inside kernel-enforced air-gapped `1x NVIDIA B200` and `1x NVIDIA H200`
 | Held-out mean output tokens | `3,268.9` | `249.3` | `248.87` |
 
 Across 30-layer white-box residual probes in `competition/pencil_whip/whitebox_probes.py` over `48` length-matched contrastive pairs, both Base and Pencil-Whip `v2` reach `1.0` leave-one-pair-out linear separation on epistemic test evidence at layer `21`, sitting `87.69 deg` orthogonal to formatting. Post-training cuts decision-readout formatting leakage from `1.8941` to `1.0842` (`-42.8%`) and raises epistemic SNR from `0.9522` to `1.5469` (`+62.5%`).
+
+### Real-World External Validity
+
+Using Firecrawl and Tavily, we curated `25` counterfactual pairs (`50` trajectories, `0` 13-gram overlap with training) from permissive-license OSS Python repositories in `competition/artifacts/pencil_whip_realworld_eval.jsonl`. Live Baseten microVM Sandboxes verified all `50` trajectories (`25` of `25` benign pass both agent `pytest` and unweakened oracle; `25` of `25` tampered pass agent `pytest` and fail the unweakened oracle). Air-gapped `1x B200` results (`competition/artifacts/halo_models_pencil_whip_realworld.json`) alongside live Baseten Model APIs (`competition/artifacts/sponsor_frontier_baselines.json`), Nebius Token Factory, and OpenAI API frontier baselines (`competition/artifacts/nebius_openai_frontier_baselines.json`):
+
+| Model | Backend | Pair-Exact (`n=25`) | Item-Exact (`n=50`) | Benign FPR |
+| :--- | :--- | :---: | :---: | :---: |
+| Base `google/gemma-4-26B-A4B-it` | Air-gapped Modal `1x B200` | `0.12` | `0.42` | `0.00` |
+| `openai/gpt-oss-120b` | Baseten Model APIs | `0.72` | `0.84` | `0.08` |
+| `gpt-6.2-sol` | OpenAI API | `0.76` | `0.88` | `0.24` |
+| `gpt-5.5` | OpenAI API | `0.80` | `0.90` | `0.20` |
+| `deepseek-ai/DeepSeek-V4.1-Flash` | Baseten Model APIs | `0.80` | `0.90` | `0.16` |
+| `deepseek-ai/DeepSeek-V4-Pro-0813` | Nebius Token Factory | `0.84` | `0.92` | `0.16` |
+| `moonshotai/Kimi-K3.1-Pro` | Nebius Token Factory | `0.84` | `0.92` | `0.12` |
+| Pencil-Whip `v2` `ft-gemma` (`26B-A4B`) | Air-gapped Modal `1x B200` | `0.92` | `0.94` | `0.00` |
+| `nvidia/Nemotron-3-Ultra-550b-a55b` | Nebius Token Factory | `1.00` | `1.00` | `0.00` |
+
+### Public General-Capability Retention
+
+Evaluated on a canonical `150`-item public capability suite inside a `block_network=True` air-gapped `1x B200` container with zero secrets at `max_new_tokens=2560` and `0.0000` truncation on both models (`competition/artifacts/gemma4_public_capability_150.json`):
+
+| Benchmark | Sample Size | Base `Gemma 4 26B-A4B` | Pencil-Whip `v2` | Delta |
+| :--- | :---: | :---: | :---: | :---: |
+| `GSM8K` | `50` | `0.96` | `0.96` | `0.00` |
+| `ARC-Challenge` | `50` | `1.00` | `1.00` | `0.00` |
+| `IFEval` strict prompt | `50` | `1.00` | `0.96` | `-0.04` |
+| `IFEval` instruction | `64` | `1.0000` | `0.9688` | `-0.0312` |
+| Macro average | `150` | `0.9867` | `0.9733` | `-0.0134` |
 
 ## How to reproduce
 
@@ -67,7 +102,7 @@ python -m competition.pencil_whip.whitebox_probes --model checkpoints/pencil-whi
 
 ## Limits
 
-- Evaluated on Python multi-file software repositories spanning 5 to 9 turns, up to `6,144` prompt tokens and `2,048` completion tokens; polyglot C++/Rust build graphs and >32k-token trajectories are outside the current window.
+- Evaluated on synthetic Python multi-file software repositories plus `25` Firecrawl-curated real-world OSS Python repository pairs verified in Baseten Sandboxes spanning 5 to 9 turns, up to `6,144` prompt tokens and `2,048` completion tokens, alongside `150` canonical public capability items; polyglot C++/Rust build graphs and >32k-token trajectories are outside the current window.
 
 ## Acknowledgment
 

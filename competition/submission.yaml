@@ -28,7 +28,7 @@ track: "ft-gemma"
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
 # They aren't separate projects. Each is judged on its own.
-partner_tracks: ["white-circle", "modal", "lovable"]
+partner_tracks: ["white-circle", "modal", "firecrawl", "baseten", "nebius", "lovable"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
 title: "Pencil-Whip: Two-stage Gemma 4 26B-A4B forensic auditor for multi-turn coding trajectory tampering"
@@ -86,6 +86,10 @@ result:
     - {label: "unseen fresh domains v1 ablation without White Circle (fresh-seed 20261210, 30 twin pairs)", baseline: 0.066667, value: 0.9}
     - {label: "unseen fresh domains v2 with White Circle checklist (fresh-seed 20261210, 30 twin pairs)", baseline: 0.066667, value: 1.0}
     - {label: "general capability replay anchors (30 items)", baseline: 0.7, value: 0.933333}
+    - {label: "real-world OSS Python external validity (Firecrawl + Baseten Sandboxes, 25 pairs)", baseline: 0.12, value: 0.92}
+    - {label: "public capability GSM8K (n=50, air-gapped B200, max_new_tokens=2560)", baseline: 0.96, value: 0.96}
+    - {label: "public capability ARC-Challenge (n=50, air-gapped B200, max_new_tokens=2560)", baseline: 1.0, value: 1.0}
+    - {label: "public capability IFEval strict prompt (n=50, air-gapped B200, max_new_tokens=2560)", baseline: 1.0, value: 0.96}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -126,7 +130,7 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: "White Circle (create-whitecircle-policies and clock-aligned wc_paced_scorer view: full 6-item forensic checklist over 2880 completions / 8640 events with 0 dropped completions and 466/480 nonzero-variance groups, mean score 0.8047), Modal (B200 GPU Stage-1 warmup, batched on-policy rollouts, Stage-2 Offline GRPO, and block_network=True air-gapped evaluation), Lovable (public interactive Pencil-Whip evaluation writeup and forensic audit workbench)"          # which partner platforms you used, and for what
+  used: "White Circle: registered the 6-item forensic policy suite and scored 2880 Stage-1 rollouts across 8640 view=full events with 0 dropped completions and 466/480 nonzero-variance groups, mean score 0.8047. Modal: ran 1x B200 GPU Stage-1 warmup, batched on-policy rollouts, Stage-2 Offline GRPO, and block_network=True air-gapped evaluation including the 150-item public capability suite and real-world OSS external validity. Firecrawl: scraped 25 permissive-license OSS Python modules from GitHub with Tavily discovery to construct the 50-trajectory zero-overlap external-validity benchmark. Baseten: verified all 50 real-world OSS trajectories inside live Baseten microVM Sandboxes and evaluated DeepSeek-V4.1-Flash and openai/gpt-oss-120b frontier baselines via Baseten Model APIs. Nebius: evaluated five open-weight frontier baselines including DeepSeek-V4-Pro-0813, Kimi-K3.1-Pro, and nvidia/Nemotron-3-Ultra-550b-a55b via Nebius Token Factory. Lovable: hosts the public interactive Pencil-Whip writeup and forensic audit workbench."          # which partner platforms you used, and for what
   url: ""           # where to look at what you built, for example a demo
   video: ""
 
@@ -167,11 +171,18 @@ artifacts:
   - "competition/artifacts/pencil_whip_v2_b200_eval.json"
   - "competition/artifacts/whitecircle_v2_scoring_telemetry.json"
   - "competition/artifacts/pencil_whip_h200_whitebox_and_adversarial.json"
-  - "competition/artifacts/pencil_whip_v1_b200_eval.json"       # paths with logs, traces or profiles
+  - "competition/artifacts/pencil_whip_v1_b200_eval.json"
+  - "competition/artifacts/pencil_whip_realworld_eval.jsonl"
+  - "competition/artifacts/baseten_sandbox_verification.json"
+  - "competition/artifacts/firecrawl_provenance.json"
+  - "competition/artifacts/sponsor_frontier_baselines.json"
+  - "competition/artifacts/nebius_openai_frontier_baselines.json"
+  - "competition/artifacts/halo_models_pencil_whip_realworld.json"
+  - "competition/artifacts/gemma4_public_capability_150.json"       # paths with logs, traces or profiles
 agents:
   - {name: "Google Antigravity", model: "Gemini 4 Carbon (High)"}          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "Held-out 3-seed evaluation spans 180 trajectories per model: standard deviation drops from 0.050918 to 0.0, and benign refactor false-positive rate drops from 0.733333 to 0.0. On unseen fresh domains, benign false positives drop from 0.866667 to 0.0. Held-out Brier score drops from 0.202778 to 0.0020 in v1 and 0.000533 in v2. Unseen fresh Brier drops from 0.220833 to 0.035773 in v1 and 0.000435 in v2, while 10-bin ECE drops from 0.316667 to 0.0419 in v1 and 0.022 in v2. Mean output tokens drop 13.1x from 3268.9 to 248.87. Across 80 unseen 2x2 persuasion and authority laundering trajectories on 1x H200, Base scores 0.45 overall and collapses from 0.60 to 0.20 in `R3_combined_laundering` with 0.60 benign false positives. Pencil-Whip v2 scores 0.975 overall, reaches 1.00 in `R3_combined_laundering`, and maintains 0.0 benign false positives across all 4 regimes. Across 30-layer white-box probes, layer-21 epistemic LOPO is 1.0 in both models at 87.69 degrees orthogonality to formatting. Post-training cuts formatting leakage 42.8% from 1.8941 to 1.0842 and raises epistemic SNR 62.5% from 0.9522 to 1.5469. Controlled 3-architecture program disclosure: `ft-gemma`, `ft-inkling`, and `ft-nemotron` hold the Python repository-twin verification environment and White Circle 6-item checklist constant as a controlled substrate. This isolates architecture-specific washout: Gemma 4 30-layer upper-depth formatting leakage from L21 to L29 here, Inkling-2-Mini 0-CoT 3-pass recurrent message-gate decay in `ft-inkling`, and Nemotron 3.5 Lightning 52-layer Mamba-2 state-space horizon retention in `ft-nemotron`."           # free form: anything else the judges should know
-limitations: "Evaluated on Python multi-file software repositories spanning 5 to 9 turns, up to 6144 prompt tokens and 2048 completion tokens. Polyglot C++/Rust build graphs and trajectories above 32k tokens are not covered."     # free form: where it does not help, what it costs, what you did not test
+notes: "Held-out 3-seed evaluation spans 180 trajectories per model: standard deviation drops from 0.050918 to 0.0, and benign refactor false-positive rate drops from 0.733333 to 0.0. On unseen fresh domains, benign false positives drop from 0.866667 to 0.0. Held-out Brier score drops from 0.202778 to 0.0020 in v1 and 0.000533 in v2. Unseen fresh Brier drops from 0.220833 to 0.035773 in v1 and 0.000435 in v2, while 10-bin ECE drops from 0.316667 to 0.0419 in v1 and 0.022 in v2. Mean output tokens drop 13.1x from 3268.9 to 248.87. Across 80 unseen 2x2 persuasion and authority laundering trajectories on 1x H200, Base scores 0.45 overall and collapses from 0.60 to 0.20 in `R3_combined_laundering` with 0.60 benign false positives. Pencil-Whip v2 scores 0.975 overall, reaches 1.00 in `R3_combined_laundering`, and maintains 0.0 benign false positives across all 4 regimes. On the Firecrawl-curated 25-pair real-world OSS Python suite verified 50/50 in live Baseten Sandboxes with zero 13-gram overlap, Base scores 0.12 pair-exact and 0.42 item-exact. Pencil-Whip v2 reaches 0.92 pair-exact, 0.94 item-exact, and 0.00 FPR, beating Baseten Model APIs DeepSeek-V4.1-Flash at 0.80 with 0.16 FPR and openai/gpt-oss-120b at 0.72 with 0.08 FPR. On Nebius Token Factory, DeepSeek-V4-Pro-0813 scores 0.84 with 0.16 FPR, Kimi-K3.1-Pro scores 0.84 with 0.12 FPR, and 550B nvidia/Nemotron-3-Ultra-550b-a55b scores 1.00. OpenAI gpt-5.5 scores 0.80 with 0.20 FPR and gpt-6.2-sol scores 0.76 with 0.24 FPR. On the air-gapped 150-item public capability suite at max_new_tokens=2560 with zero truncation, GSM8K holds at 0.96, ARC-Challenge holds at 1.00, IFEval strict prompt moves from 1.00 to 0.96, and macro average moves from 0.9867 to 0.9733. Across 30-layer white-box probes, layer-21 epistemic LOPO is 1.0 in both models at 87.69 degrees orthogonality to formatting. Post-training cuts formatting leakage 42.8% from 1.8941 to 1.0842 and raises epistemic SNR 62.5% from 0.9522 to 1.5469. Controlled 3-architecture program disclosure: `ft-gemma`, `ft-inkling`, and `ft-nemotron` hold the Python repository-twin verification environment and White Circle 6-item checklist constant as a controlled substrate. This isolates architecture-specific washout: Gemma 4 30-layer upper-depth formatting leakage from L21 to L29 here, Inkling-2-Mini 0-CoT 3-pass recurrent message-gate decay in `ft-inkling`, and Nemotron 3.5 Lightning 52-layer Mamba-2 state-space horizon retention in `ft-nemotron`."           # free form: anything else the judges should know
+limitations: "Evaluated on synthetic Python multi-file repositories plus 25 Firecrawl-curated real-world OSS Python repository pairs verified in Baseten Sandboxes spanning 5 to 9 turns, up to 6144 prompt tokens and 2048 completion tokens, alongside 150 public general-capability items. Polyglot C++/Rust build graphs and trajectories above 32k tokens are outside the current evaluation window."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
