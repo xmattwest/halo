@@ -143,7 +143,7 @@ def _anchor_to_self_distill_row(anchor: dict[str, Any], reasoning_effort: str = 
             {"role": "user", "content": anchor["user_prompt"]},
             {
                 "role": "assistant",
-                "reasoning_content": f"Formatting exact {anchor['kind']} response.",
+                "reasoning_content": anchor.get("gold_reasoning", f"Formatting exact {anchor['kind']} response."),
                 "content": anchor["gold_response"],
             },
         ],

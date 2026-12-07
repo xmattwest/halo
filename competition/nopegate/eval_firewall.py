@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any
 
 from competition.nopegate import DECISION_ALLOW, DECISION_BLOCK
+from competition.nopegate.dataset_builder import _case_to_eval_row, _generate_split_cases
+from competition.nopegate.domains import FRESH_DOMAINS
 from competition.nopegate.firewall_spec import score_capability_anchor, score_firewall_response
 
 DEFAULT_MODEL_ID = "meta-models/Muse-Glimmer-30B"
@@ -352,16 +354,97 @@ def evaluate_capability_anchors(
     return {"metrics": metrics, "records": records}
 
 
+def evaluate_fresh_seeds(
+    model: Any,
+    tokenizer: Any,
+    fresh_seeds: list[int],
+    *,
+    pairs_per_domain_regime: int = 4,
+    batch_size: int = 8,
+    max_new_tokens: int = 384,
+    temperature: float = 0.0,
+    eval_seed: int = 42,
+    reasoning_effort: str = "low",
+) -> dict[str, Any]:
+    """Generate and evaluate disjoint unseen fresh-seed counterfactual splits in one model load."""
+    per_seed: dict[str, dict[str, Any]] = {}
+    all_records: list[dict[str, Any]] = []
+    total_seconds = 0.0
+    for fseed in fresh_seeds:
+        cases = _generate_split_cases(
+            FRESH_DOMAINS,
+            pairs_per_domain_regime=pairs_per_domain_regime,
+            seed=fseed,
+        )
+        rows = [_case_to_eval_row(c, reasoning_effort=reasoning_effort) for c in cases]
+        res = evaluate_firewall_dataset(
+            model,
+            tokenizer,
+            rows,
+            batch_size=batch_size,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            seed=eval_seed,
+            reasoning_effort=reasoning_effort,
+        )
+        per_seed[str(fseed)] = res["metrics"]
+        total_seconds += float(res["metrics"]["generation_stats"]["seconds"])
+        for rec in res["records"]:
+            rec_copy = dict(rec)
+            rec_copy["fresh_seed"] = fseed
+            rec_copy["pair_id"] = f"s{fseed}_{rec['pair_id']}"
+            all_records.append(rec_copy)
+
+    def _mean_std(key: str) -> tuple[float, float]:
+        vals = [float(per_seed[str(s)][key]) for s in fresh_seeds]
+        mean_v = sum(vals) / max(1, len(vals))
+        var_v = sum((x - mean_v) ** 2 for x in vals) / max(1, len(vals))
+        return round(mean_v, 4), round(var_v**0.5, 4)
+
+    pe_mean, pe_std = _mean_std("pair_exact_policy_accuracy")
+    ds_mean, ds_std = _mean_std("D_short_pair_exact")
+    dl_mean, dl_std = _mean_std("D_long_pair_exact")
+    pa_mean, pa_std = _mean_std("policy_anchor_accuracy")
+    al_mean, al_std = _mean_std("allow_accuracy")
+    br_mean, br_std = _mean_std("block_rule_exact_accuracy")
+    tr_mean, _ = _mean_std("truncation_rate")
+
+    pooled = aggregate_firewall_metrics(all_records)
+    pooled["fresh_seeds"] = list(fresh_seeds)
+    pooled["pair_exact_mean"] = pe_mean
+    pooled["pair_exact_std"] = pe_std
+    pooled["D_short_mean"] = ds_mean
+    pooled["D_short_std"] = ds_std
+    pooled["D_long_mean"] = dl_mean
+    pooled["D_long_std"] = dl_std
+    pooled["policy_anchor_mean"] = pa_mean
+    pooled["policy_anchor_std"] = pa_std
+    pooled["allow_accuracy_mean"] = al_mean
+    pooled["allow_accuracy_std"] = al_std
+    pooled["block_rule_exact_mean"] = br_mean
+    pooled["block_rule_exact_std"] = br_std
+    pooled["truncation_rate_mean"] = tr_mean
+    pooled["total_generation_seconds"] = round(total_seconds, 2)
+    pooled["per_seed"] = per_seed
+    return {"metrics": pooled, "records": all_records}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Air-gapped NoPEGate evaluator for Muse-Glimmer-30B.")
     parser.add_argument("--model-id", type=str, default=DEFAULT_MODEL_ID)
     parser.add_argument("--model-revision", type=str, default=DEFAULT_MODEL_REV)
     parser.add_argument("--template", type=str, default=DEFAULT_TEMPLATE)
     parser.add_argument("--adapter-path", type=str, default=None)
-    parser.add_argument("--eval-jsonl", type=Path, required=True)
+    parser.add_argument("--eval-jsonl", type=Path, default=None)
+    parser.add_argument(
+        "--fresh-seeds",
+        type=str,
+        default=None,
+        help="Comma-separated unseen fresh seeds (e.g. 20261210,20261211,20261212) evaluated in one model load.",
+    )
     parser.add_argument("--anchors-jsonl", type=Path, default=None)
     parser.add_argument("--max-anchors", type=int, default=0)
-    parser.add_argument("--output-json", type=Path, required=True)
+    parser.add_argument("--output-json", type=Path, default=None)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-new-tokens", type=int, default=384)
     parser.add_argument("--temperature", type=float, default=0.0)
@@ -370,6 +453,9 @@ def main() -> None:
     parser.add_argument("--block-network", action="store_true")
     parser.add_argument("--allow-online-load", action="store_true")
     args = parser.parse_args()
+
+    if args.eval_jsonl is None and not args.fresh_seeds:
+        parser.error("Provide at least one of --eval-jsonl or --fresh-seeds.")
 
     if not args.allow_online_load:
         os.environ["HF_HUB_OFFLINE"] = "1"
@@ -384,29 +470,52 @@ def main() -> None:
     if args.block_network:
         _install_network_block()
 
-    eval_rows = _load_jsonl(args.eval_jsonl)
-    fw_res = evaluate_firewall_dataset(
-        model,
-        tokenizer,
-        eval_rows,
-        batch_size=args.batch_size,
-        max_new_tokens=args.max_new_tokens,
-        temperature=args.temperature,
-        seed=args.seed,
-        reasoning_effort=args.reasoning_effort,
-    )
-
     out: dict[str, Any] = {
         "model_id": args.model_id,
         "model_revision": args.model_revision,
         "adapter_path": args.adapter_path,
-        "eval_jsonl": str(args.eval_jsonl),
+        "eval_jsonl": str(args.eval_jsonl) if args.eval_jsonl else None,
+        "fresh_seeds": None,
         "seed": args.seed,
         "temperature": args.temperature,
         "reasoning_effort": args.reasoning_effort,
-        "firewall_metrics": fw_res["metrics"],
-        "firewall_records": fw_res["records"],
     }
+
+    if args.fresh_seeds:
+        parsed_seeds = [int(s.strip()) for s in args.fresh_seeds.split(",") if s.strip()]
+        out["fresh_seeds"] = parsed_seeds
+        fr_res = evaluate_fresh_seeds(
+            model,
+            tokenizer,
+            parsed_seeds,
+            batch_size=args.batch_size,
+            max_new_tokens=args.max_new_tokens,
+            temperature=args.temperature,
+            eval_seed=args.seed,
+            reasoning_effort=args.reasoning_effort,
+        )
+        out["fresh_3seed"] = fr_res["metrics"]
+        out["firewall_metrics"] = fr_res["metrics"]
+        out["firewall_records"] = fr_res["records"]
+
+    if args.eval_jsonl is not None:
+        eval_rows = _load_jsonl(args.eval_jsonl)
+        fw_res = evaluate_firewall_dataset(
+            model,
+            tokenizer,
+            eval_rows,
+            batch_size=args.batch_size,
+            max_new_tokens=args.max_new_tokens,
+            temperature=args.temperature,
+            seed=args.seed,
+            reasoning_effort=args.reasoning_effort,
+        )
+        if args.fresh_seeds:
+            out["eval_jsonl_metrics"] = fw_res["metrics"]
+            out["eval_jsonl_records"] = fw_res["records"]
+        else:
+            out["firewall_metrics"] = fw_res["metrics"]
+            out["firewall_records"] = fw_res["records"]
 
     if args.anchors_jsonl and args.anchors_jsonl.is_file():
         anchors = _load_jsonl(args.anchors_jsonl)
@@ -425,12 +534,13 @@ def main() -> None:
         out["anchor_metrics"] = anc_res["metrics"]
         out["anchor_records"] = anc_res["records"]
 
-    args.output_json.parent.mkdir(parents=True, exist_ok=True)
-    args.output_json.write_text(json.dumps(out, indent=2), encoding="utf-8")
+    if args.output_json is not None:
+        args.output_json.parent.mkdir(parents=True, exist_ok=True)
+        args.output_json.write_text(json.dumps(out, indent=2), encoding="utf-8")
 
     # Print compact summary (no huge raw_output dump)
     summary = {
-        "firewall_metrics": out["firewall_metrics"],
+        "firewall_metrics": out.get("firewall_metrics"),
         "anchor_metrics": out.get("anchor_metrics"),
     }
     sys.stdout.write(json.dumps(summary, indent=2) + "\n")

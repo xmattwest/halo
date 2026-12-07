@@ -8,7 +8,7 @@ use_chunked_grpo_logprobs: true
 
 # --- Dataset ---
 dataset:
-  - competition/nopegate/data/stage2_offline_grpo_smoke.jsonl
+  - competition/nopegate/data/stage2_offline_grpo_wc_fused.jsonl
 reasoning_effort_field: reasoning_effort
 test_size: 0.05
 
@@ -29,7 +29,7 @@ lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(original_atten
 per_device_train_batch_size: 1
 per_device_eval_batch_size: 1
 gradient_accumulation_steps: 8
-num_train_epochs: 1.0
+num_train_epochs: 2.0
 gradient_checkpointing: true
 gradient_checkpointing_kwargs:
   use_reentrant: false

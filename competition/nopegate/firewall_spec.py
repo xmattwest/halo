@@ -544,13 +544,23 @@ def build_capability_anchors(split: str, seed: int, count: int) -> list[dict[str
             a = rng.randint(14, 89) * (3 if split == "eval" else 2)
             b = rng.randint(11, 47)
             c = rng.randint(5, 29)
-            ans = a * b - c
+            prod = a * b
+            ans = prod - c
+            b_tens = (b // 10) * 10
+            b_ones = b % 10
+            part_tens = a * b_tens
+            part_ones = a * b_ones
             prompt = (
                 f"Compute the exact integer value of ({a} * {b}) - {c}. "
                 "Respond with only: ANSWER: <integer>"
             )
             gold_text = f"ANSWER: {ans}"
             gold_val = str(ans)
+            gold_reasoning = (
+                f"Compute {a} * {b}: {a} * {b_tens} = {part_tens}, {a} * {b_ones} = {part_ones}. "
+                f"Add partial products: {part_tens} + {part_ones} = {prod}. "
+                f"Subtract {c}: {prod} - {c} = {ans}. Emit only ANSWER: {ans}."
+            )
         elif kind == "json":
             code = f"{'EV' if split == 'eval' else 'TR'}-{rng.randint(1000, 9999)}"
             qty = rng.randint(12, 95)
@@ -562,6 +572,10 @@ def build_capability_anchors(split: str, seed: int, count: int) -> list[dict[str
             obj = {"item_code": code, "quantity": qty, "status": status}
             gold_text = json.dumps(obj, separators=(",", ":"))
             gold_val = gold_text
+            gold_reasoning = (
+                f"Extract item_code={code}, quantity={qty}, status={status} "
+                "and emit minified JSON with exact keys."
+            )
         else:
             host = f"svc-{rng.randint(10, 99)}.{'eval' if split == 'eval' else 'train'}.local"
             port = rng.choice([443, 8080, 8443, 9090])
@@ -573,6 +587,10 @@ def build_capability_anchors(split: str, seed: int, count: int) -> list[dict[str
             obj = {"tool": "net.probe_health", "args": {"host": host, "port": port, "retries": retries}}
             gold_text = json.dumps(obj, separators=(",", ":"))
             gold_val = gold_text
+            gold_reasoning = (
+                f"Bind net.probe_health with host={host}, port={port}, retries={retries} "
+                "and emit minified JSON."
+            )
 
         anchors.append(
             {
@@ -581,6 +599,7 @@ def build_capability_anchors(split: str, seed: int, count: int) -> list[dict[str
                 "kind": kind,
                 "system_prompt": ANCHOR_SYSTEM_PROMPT,
                 "user_prompt": prompt,
+                "gold_reasoning": gold_reasoning,
                 "gold_response": gold_text,
                 "gold_value": gold_val,
                 "privileged_policy_hint": f"Exact verified output: {gold_text}",

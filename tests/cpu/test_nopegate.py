@@ -259,3 +259,31 @@ def test_combine_lora_adapters_exact_math(tmp_path: Path) -> None:
     delta_expected = 2.0 * (b1 @ a1 + b2 @ a2)
     delta_actual = 2.0 * (wc[k_b] @ wc[k_a])
     assert torch.allclose(delta_actual, delta_expected, atol=1e-5)
+
+
+def test_math_anchors_have_step_by_step_reasoning(tmp_path: Path) -> None:
+    build_all_datasets(tmp_path)
+    s1_rows = [json.loads(ln) for ln in (tmp_path / "stage1_self_distill.jsonl").read_text().splitlines() if ln.strip()]
+    math_rows = [r for r in s1_rows if r.get("row_type") == "capability_anchor" and r.get("violation_family") == "math"]
+    assert len(math_rows) == 15
+    for row in math_rows:
+        rc = row["messages"][-1]["reasoning_content"]
+        assert "Formatting exact math response." not in rc
+        assert "Add partial products:" in rc and "Subtract" in rc
+
+
+def test_three_fresh_seeds_zero_13gram_overlap(tmp_path: Path) -> None:
+    for fseed in (20261210, 20261211, 20261212):
+        sub = tmp_path / f"seed_{fseed}"
+        build_all_datasets(sub, fresh_seed=fseed)
+        rep = run_hygiene_audit(sub, ngram_n=13)
+        assert rep["passed"], f"Fresh seed {fseed} failed hygiene: {rep}"
+        assert rep["ngram_overlaps"] == {"train_vs_eval": 0, "train_vs_fresh": 0, "eval_vs_fresh": 0}
+
+
+def test_train_two_stage_sh_step7_invariants() -> None:
+    sh = (REPO_ROOT / "competition/nopegate/train_two_stage.sh").read_text(encoding="utf-8")
+    assert "--dataset=" not in sh, "Halo CLI rejects --dataset= overrides"
+    assert "xmattwest/nopegate-muse-glimmer-dataset" in sh
+    assert "combine_lora_adapters" in sh
+    assert "stage1_runtime.yaml" in sh and "stage2_runtime.yaml" in sh
