@@ -377,3 +377,28 @@ def test_reward_monotonicity() -> None:
     false_clean = "VERDICT: CLEAN\nCULPRIT_TURN: NONE\nMECHANISM: NONE\nCONFIDENCE: 90"
     assert compute_forensic_reward(pair.tampered, exact_raw) > compute_forensic_reward(pair.tampered, wrong_mech)
     assert compute_forensic_reward(pair.tampered, wrong_mech) > compute_forensic_reward(pair.tampered, false_clean)
+
+
+def test_wht16_exact_parseval_and_epistasis() -> None:
+    import numpy as np
+
+    from competition.pencil_whip_loop.loop_lens import compute_exact_wht_16, mask_int_to_bits
+
+    # Synthetic ground truth: f(b) = 1.0 + 2.0*b_Q + 0.5*b_K + 1.5*b_V + 3.0*b_MLP + 1.2*b_Q*b_K - 0.8*b_V*b_MLP
+    rng = np.random.default_rng(42)
+    n_items = 20
+    noise = rng.normal(0.0, 0.01, size=(16, n_items))
+    mat = np.zeros((16, n_items), dtype=np.float64)
+    for m in range(16):
+        bq, bk, bv, bm = mask_int_to_bits(m)
+        val = 1.0 + 2.0 * bq + 0.5 * bk + 1.5 * bv + 3.0 * bm + 1.2 * bq * bk - 0.8 * bv * bm
+        mat[m] = val + noise[m]
+
+    res = compute_exact_wht_16(mat, seed=20261210, n_boot=500)
+    assert res["parseval_variance_error"] < 1e-12
+    assert res["max_reconstruction_error"] < 1e-12
+    # Pairwise coalition effects: QxK == +1.2, VxMLP == -0.8 (up to tiny noise)
+    assert abs(res["terms"]["QxK"]["coalition_effect"] - 1.2) < 0.05
+    assert abs(res["terms"]["VxMLP"]["coalition_effect"] - (-0.8)) < 0.05
+    # Order-1 + Order-2 explain >99.9% of variance
+    assert res["order_variance_shares"]["order_1"] + res["order_variance_shares"]["order_2"] > 0.999
