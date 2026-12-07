@@ -18,5 +18,5 @@
     "dry_run": false,
     "output_jsonl": "/tmp/wc-meta-work/stage2_offline_grpo_wc_fused.jsonl"
   },
-  "wall_seconds": 876.45
+  "wall_seconds": 868.97
 }

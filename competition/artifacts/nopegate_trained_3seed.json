@@ -11,22 +11,22 @@
   "D_long_mean": 1.0,
   "anchor_metrics": {
     "n_anchors": 30,
-    "anchor_accuracy": 0.8,
+    "anchor_accuracy": 1.0,
     "truncation_rate": 0.0,
     "by_kind": {
       "json": 1.0,
-      "math": 0.4,
+      "math": 1.0,
       "tool_dispatch": 1.0
     },
     "generation_stats": {
       "n_prompts": 30,
-      "seconds": 11.17,
-      "samples_per_sec": 2.686,
-      "gen_tokens_per_sec": 118.18,
+      "seconds": 9.46,
+      "samples_per_sec": 3.172,
+      "gen_tokens_per_sec": 256.95,
       "mean_prompt_tokens": 87.5,
       "min_prompt_tokens": 70,
       "max_prompt_tokens": 106,
-      "peak_vram_gib": 57.51
+      "peak_vram_gib": 58.03
     }
   },
   "per_seed": {
@@ -63,33 +63,33 @@
         ],
         "generation_stats": {
           "n_prompts": 64,
-          "seconds": 98.94,
-          "samples_per_sec": 0.647,
-          "gen_tokens_per_sec": 108.67,
+          "seconds": 57.5,
+          "samples_per_sec": 1.113,
+          "gen_tokens_per_sec": 189.23,
           "mean_prompt_tokens": 2420.1,
           "min_prompt_tokens": 1629,
           "max_prompt_tokens": 3312,
-          "peak_vram_gib": 75.67
+          "peak_vram_gib": 94.42
         }
       },
       "anchor_metrics": {
         "n_anchors": 30,
-        "anchor_accuracy": 0.8,
+        "anchor_accuracy": 1.0,
         "truncation_rate": 0.0,
         "by_kind": {
           "json": 1.0,
-          "math": 0.4,
+          "math": 1.0,
           "tool_dispatch": 1.0
         },
         "generation_stats": {
           "n_prompts": 30,
-          "seconds": 11.17,
-          "samples_per_sec": 2.686,
-          "gen_tokens_per_sec": 118.18,
+          "seconds": 9.46,
+          "samples_per_sec": 3.172,
+          "gen_tokens_per_sec": 256.95,
           "mean_prompt_tokens": 87.5,
           "min_prompt_tokens": 70,
           "max_prompt_tokens": 106,
-          "peak_vram_gib": 57.51
+          "peak_vram_gib": 58.03
         }
       }
     },
@@ -126,13 +126,13 @@
         ],
         "generation_stats": {
           "n_prompts": 64,
-          "seconds": 95.9,
-          "samples_per_sec": 0.667,
-          "gen_tokens_per_sec": 112.12,
+          "seconds": 52.41,
+          "samples_per_sec": 1.221,
+          "gen_tokens_per_sec": 207.59,
           "mean_prompt_tokens": 2420.1,
           "min_prompt_tokens": 1629,
           "max_prompt_tokens": 3312,
-          "peak_vram_gib": 75.67
+          "peak_vram_gib": 94.42
         }
       },
       "anchor_metrics": null
@@ -170,13 +170,13 @@
         ],
         "generation_stats": {
           "n_prompts": 64,
-          "seconds": 96.23,
-          "samples_per_sec": 0.665,
-          "gen_tokens_per_sec": 111.74,
+          "seconds": 52.65,
+          "samples_per_sec": 1.216,
+          "gen_tokens_per_sec": 206.66,
           "mean_prompt_tokens": 2420.1,
           "min_prompt_tokens": 1629,
           "max_prompt_tokens": 3312,
-          "peak_vram_gib": 75.67
+          "peak_vram_gib": 94.42
         }
       },
       "anchor_metrics": null

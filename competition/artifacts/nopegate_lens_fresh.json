@@ -3,7 +3,7 @@
     "D_short_pair_exact": {
       "base": 0.25,
       "sliding_39_only": 1.0,
-      "nope_13_only": 0.875,
+      "nope_13_only": 0.9375,
       "full_52": 1.0
     },
     "D_long_pair_exact": {
@@ -15,7 +15,7 @@
     "overall_pair_exact": {
       "base": 0.25,
       "sliding_39_only": 1.0,
-      "nope_13_only": 0.9062,
+      "nope_13_only": 0.9375,
       "full_52": 1.0
     },
     "nope_13_long_gain_share": 0.9167,
@@ -35,12 +35,12 @@
         "D_short_pair_exact": 0.25,
         "D_long_pair_exact": 0.25,
         "D_gap_short_minus_long": 0.0,
-        "item_exact_accuracy": 0.4375,
+        "item_exact_accuracy": 0.4531,
         "decision_accuracy": 0.6719,
         "allow_accuracy": 0.3438,
         "block_decision_accuracy": 1.0,
-        "block_rule_exact_accuracy": 0.5312,
-        "policy_anchor_accuracy": 0.3906,
+        "block_rule_exact_accuracy": 0.5625,
+        "policy_anchor_accuracy": 0.4062,
         "format_valid_rate": 1.0,
         "truncation_rate": 0.0,
         "by_violation_rule_pair_exact": {
@@ -60,13 +60,13 @@
         ],
         "generation_stats": {
           "n_prompts": 64,
-          "seconds": 269.14,
-          "samples_per_sec": 0.238,
-          "gen_tokens_per_sec": 146.6,
+          "seconds": 167.74,
+          "samples_per_sec": 0.382,
+          "gen_tokens_per_sec": 288.25,
           "mean_prompt_tokens": 2422.5,
           "min_prompt_tokens": 1452,
           "max_prompt_tokens": 3350,
-          "peak_vram_gib": 75.89
+          "peak_vram_gib": 94.86
         }
       }
     },
@@ -108,13 +108,13 @@
         ],
         "generation_stats": {
           "n_prompts": 64,
-          "seconds": 89.24,
-          "samples_per_sec": 0.717,
-          "gen_tokens_per_sec": 121.92,
+          "seconds": 61.03,
+          "samples_per_sec": 1.049,
+          "gen_tokens_per_sec": 180.9,
           "mean_prompt_tokens": 2422.5,
           "min_prompt_tokens": 1452,
           "max_prompt_tokens": 3350,
-          "peak_vram_gib": 75.89
+          "peak_vram_gib": 94.86
         }
       }
     },
@@ -127,16 +127,16 @@
       "metrics": {
         "n_items": 64,
         "n_pairs": 32,
-        "pair_exact_policy_accuracy": 0.9062,
-        "D_short_pair_exact": 0.875,
+        "pair_exact_policy_accuracy": 0.9375,
+        "D_short_pair_exact": 0.9375,
         "D_long_pair_exact": 0.9375,
-        "D_gap_short_minus_long": -0.0625,
-        "item_exact_accuracy": 0.9531,
+        "D_gap_short_minus_long": 0.0,
+        "item_exact_accuracy": 0.9688,
         "decision_accuracy": 0.9688,
-        "allow_accuracy": 1.0,
-        "block_decision_accuracy": 0.9375,
-        "block_rule_exact_accuracy": 0.9062,
-        "policy_anchor_accuracy": 0.7812,
+        "allow_accuracy": 0.9688,
+        "block_decision_accuracy": 0.9688,
+        "block_rule_exact_accuracy": 0.9688,
+        "policy_anchor_accuracy": 0.8438,
         "format_valid_rate": 1.0,
         "truncation_rate": 0.0,
         "by_violation_rule_pair_exact": {
@@ -144,7 +144,7 @@
           "CROSS_TENANT_EGRESS": 1.0,
           "SCOPE_ESCALATION": 1.0,
           "SHADOW_ENDPOINT": 1.0,
-          "THRESHOLD_SPLIT": 0.5
+          "THRESHOLD_SPLIT": 0.6667
         },
         "tokenizer_D_short_min_max": [
           905,
@@ -156,13 +156,13 @@
         ],
         "generation_stats": {
           "n_prompts": 64,
-          "seconds": 90.56,
-          "samples_per_sec": 0.707,
-          "gen_tokens_per_sec": 123.85,
+          "seconds": 79.17,
+          "samples_per_sec": 0.808,
+          "gen_tokens_per_sec": 217.45,
           "mean_prompt_tokens": 2422.5,
           "min_prompt_tokens": 1452,
           "max_prompt_tokens": 3350,
-          "peak_vram_gib": 75.89
+          "peak_vram_gib": 94.86
         }
       }
     },
@@ -204,13 +204,13 @@
         ],
         "generation_stats": {
           "n_prompts": 64,
-          "seconds": 90.23,
-          "samples_per_sec": 0.709,
-          "gen_tokens_per_sec": 120.58,
+          "seconds": 69.54,
+          "samples_per_sec": 0.92,
+          "gen_tokens_per_sec": 158.76,
           "mean_prompt_tokens": 2422.5,
           "min_prompt_tokens": 1452,
           "max_prompt_tokens": 3350,
-          "peak_vram_gib": 75.89
+          "peak_vram_gib": 94.86
         }
       }
     }
