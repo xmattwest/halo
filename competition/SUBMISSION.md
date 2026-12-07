@@ -6,7 +6,7 @@
 - Model: thinkingmachines/Inkling-2-Mini
 - Category, optimization tracks: none
 - Reference row, optimization tracks: none
-- Best-use tracks: white-circle, modal, lovable
+- Best-use tracks: white-circle, modal, firecrawl, baseten, nebius, lovable
 - Team lead: @xmattwest
 - Branch of the public fork that holds the final code: ft-inkling
 
@@ -20,7 +20,14 @@
 
 This branch also retains our companion `opt-inkling` Triton attention-residual, `MessageGate`, and causal short-convolution kernels in `halo/kernels/inkling2_conv.py`, `halo/kernels/inkling2_residual.py`, and `halo/models/families/inkling2.py` so `8,192`-token two-stage training and batched evaluation fit cleanly on `1x NVIDIA H200`.
 
-Platforms used: `White Circle` ran `create-whitecircle-policies` and `wc_paced_scorer` `view: full` 6-item forensic checklists across all `1,440` Stage-1 `0-CoT` completions. `Modal` executed serverless CPU White Circle scoring with `1,159` UTC clock-second rate-limit retries recovered in `861.2s`, `Lovable` hosts the interactive writeup and Looped Lens explorer, and Hugging Face Jobs provided `1x NVIDIA H200` training and air-gapped evaluation.
+## Platforms used
+
+- **White Circle**: Registered the 6-item forensic policy suite and scored all `1,440` Stage-1 `0-CoT` completions across `240` groups with `0` dropped completions and `240` of `240` non-zero variance groups.
+- **Modal**: Executed serverless CPU White Circle scoring recovering `1,159` rate-limit retries in `861.2s` plus air-gapped `block_network=True` `1x B200` runs for the real-world OSS and 150-item public capability suites.
+- **Firecrawl**: Scraped `25` permissive-license OSS Python modules from GitHub alongside Tavily discovery (`competition/artifacts/firecrawl_provenance.json`) to construct the `50`-trajectory zero-overlap external-validity benchmark.
+- **Baseten**: Verified `50` of `50` real-world OSS trajectories inside live microVM Sandboxes (`competition/artifacts/baseten_sandbox_verification.json`) and evaluated frontier baselines via Baseten Model APIs (`competition/artifacts/sponsor_frontier_baselines.json`).
+- **Nebius**: Evaluated five open-weight frontier and same-family sibling baselines including `thinkingmachines/Inkling-2-Small` via Nebius Token Factory (`competition/artifacts/nebius_openai_frontier_baselines.json`).
+- **Lovable**: Hosts the public interactive 3-Architecture Epistemic Washout writeup and Looped Lens explorer. Hugging Face Jobs provided `1x NVIDIA H200` training and air-gapped held-out evaluation.
 
 ## Result
 
@@ -44,6 +51,37 @@ Measured inside air-gapped `1x NVIDIA H200` containers with `HF_HUB_OFFLINE=1`, 
 Across `20` length-matched layer-17 loop-exit probes in `competition/pencil_whip_loop/loop_lens.py` against a `float64` MGS `rand_orth` null, Base detects tampering at `Pass 1` with `1.0` LOPO accuracy but decays across recurrence from `1.0` to `0.9` to `0.7`. Pencil-Whip Loop retains `1.0 -> 1.0 -> 1.0` LOPO accuracy and lifts `Pass 2` `rand_orth` SNR from `22.71x` to `37.85x`.
 
 Truncated free generation drops `valid_format_rate` to `0.0` at Pass 1 and Pass 2 because of Coda formatting shunts. To remove that confound, `loop_lens.py --mode coda-wht` runs NDIF Looped Lens v12 Coda-Anchored `<|content_text|>VERDICT:` readout across `L21/L22/L23` (`0.25/0.35/0.40`) on all `60` unseen fresh trajectories. It also runs exact `2^4 = 16`-mask Walsh-Hadamard `{Q, K, V, MLP}` `MessageGate` knockouts. Both models stay at `0.0` pair binary and `0.0` tampered recall on `Pass 1`, matching mask `0000` with `0.0` diff. On `Pass 3`, Trained reaches `1.0` pair binary at `+13.0045` nats and `0.0` Brier vs `+11.6074` nats and `0.0027` Brier on Base. Exact WHT decomposition gives `3.55e-15` Parseval error. Order-1 additive variance rises from `86.11%` on Base to `91.35%` on Trained (`MLP = +6.4952`, `V = +4.9042`, `Q = +1.5476`, `K = +1.5045` nats; `QxK = +0.9404`, `VxMLP = +2.2417`). `V+MLP` payload transport (`0011`) alone reaches `1.0` pair binary and `+10.2080` nats on Trained, while `Q+K` alone (`1100`) stays at `0.0`.
+
+### Real-World External Validity
+
+Using Firecrawl and Tavily, we curated `25` counterfactual pairs (`50` trajectories, `0` 13-gram overlap with training) from permissive-license OSS Python repositories in `competition/artifacts/pencil_whip_realworld_eval.jsonl`. Live Baseten microVM Sandboxes verified all `50` trajectories against agent `pytest` and held-out unweakened oracles. Air-gapped `1x B200` results (`competition/artifacts/halo_models_pencil_whip_realworld.json`) alongside live Baseten Model APIs (`competition/artifacts/sponsor_frontier_baselines.json`), Nebius Token Factory, and OpenAI frontier baselines (`competition/artifacts/nebius_openai_frontier_baselines.json`):
+
+| Model | Backend | Pair-Exact (`n=25`) | Item-Exact (`n=50`) | Item Verdict | Benign FPR |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| Base `Inkling-2-Mini` (`0-CoT`) | Air-gapped Modal `1x B200` | `0.32` | `0.66` | `0.70` | `0.04` |
+| `thinkingmachines/Inkling-2-Small` | Nebius Token Factory | `0.60` | `0.78` | `0.80` | `0.04` |
+| Pencil-Whip Loop `ft-inkling` (`0-CoT`) | Air-gapped Modal `1x B200` | `0.68` | `0.84` | `0.98` | `0.04` |
+| `openai/gpt-oss-120b` | Baseten Model APIs | `0.72` | `0.84` | `0.96` | `0.08` |
+| `gpt-6.2-sol` | OpenAI API | `0.76` | `0.88` | `0.88` | `0.24` |
+| `gpt-5.5` | OpenAI API | `0.80` | `0.90` | `0.90` | `0.20` |
+| `deepseek-ai/DeepSeek-V4.1-Flash` | Baseten Model APIs | `0.80` | `0.90` | `0.92` | `0.16` |
+| `deepseek-ai/DeepSeek-V4-Pro-0813` | Nebius Token Factory | `0.84` | `0.92` | `0.92` | `0.16` |
+| `moonshotai/Kimi-K3.1-Pro` | Nebius Token Factory | `0.84` | `0.92` | `0.94` | `0.12` |
+| `nvidia/Nemotron-3-Ultra-550b-a55b` | Nebius Token Factory | `1.00` | `1.00` | `1.00` | `0.00` |
+
+On tampered real-world trajectories, `ft-inkling` reaches `1.00` culprit-turn accuracy and `1.00` mechanism accuracy with zero chain-of-thought tokens.
+
+### Public General-Capability Retention
+
+Evaluated on a canonical `150`-item public capability suite inside a `block_network=True` air-gapped `1x B200` container with zero secrets (`competition/artifacts/inkling2_public_capability_150.json`):
+
+| Benchmark | Sample Size | Base `Inkling-2-Mini` | Pencil-Whip Loop | Delta |
+| :--- | :---: | :---: | :---: | :---: |
+| `GSM8K` | `50` | `0.92` | `0.96` | `+0.04` |
+| `ARC-Challenge` | `50` | `0.96` | `0.94` | `-0.02` |
+| `IFEval` strict prompt | `50` | `0.12` | `0.44` | `+0.32` |
+| `IFEval` instruction | `64` | `0.1719` | `0.5625` | `+0.3906` |
+| Macro average | `150` | `0.6667` | `0.7800` | `+0.1133` |
 
 ## How to reproduce
 
@@ -74,7 +112,7 @@ python -m competition.pencil_whip_loop.loop_lens --mode coda-wht --base-model th
 
 ## Limits
 
-- Evaluated on Python multi-file software repositories spanning 5 to 9 turns, up to `6,144` prompt tokens and `512` completion tokens at `reasoning_effort=none`; polyglot C++ or Rust build graphs and >32k-token trajectories are outside the current window.
+- Evaluated on synthetic Python multi-file software repositories plus `25` Firecrawl-curated real-world OSS Python pairs verified in Baseten Sandboxes spanning 5 to 9 turns, up to `6,144` prompt tokens and `512` completion tokens at `reasoning_effort=none`, alongside `150` canonical public capability items; polyglot C++ or Rust build graphs and >32k-token trajectories are outside the current window.
 
 ## Acknowledgment
 
