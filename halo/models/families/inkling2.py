@@ -69,8 +69,7 @@ _CONV_MASK_U8_ATTR = "_inkling2_conv_mask_u8"
 _PACKED_GATE_CACHE_ATTR = "_inkling2_packed_gate_proj_cache"
 
 _UNWEIGHTED_NORM_FORWARDS = (
-    inkling2_modeling.Inkling2UnweightedRMSNorm.forward,
-    inkling2_loop_modeling.Inkling2LoopUnweightedRMSNorm.forward,
+    inkling2_modeling.Inkling2UnweightedRMSNorm.forward, inkling2_loop_modeling.Inkling2LoopUnweightedRMSNorm.forward,
 )
 _IS_INKLING2_UNWEIGHTED_NORM_ATTR = "_is_inkling2_unweighted_norm"
 _IS_INKLING2_L2_CLIP_ATTR = "_is_inkling2_l2_clip"
@@ -79,39 +78,21 @@ _IS_INKLING2_LOG_SCALED_L2_CLIP_ATTR = "_is_inkling2_log_scaled_l2_clip"
 _KV_PROJ_PARAMETERS = ("self", "hidden_states", "cache", "conv_mask", "cache_offset", "kwargs")
 _CONVOLUTION_PARAMETERS = ("self", "hidden_states", "dynamic_input", "cache", "conv_mask", "cache_offset", "kwargs")
 _CAUSAL_LM_PARAMETERS = (
-    "self",
-    "input_ids",
-    "attention_mask",
-    "position_ids",
-    "cache",
-    "inputs_embeds",
-    "labels",
-    "use_cache",
-    "logits_to_keep",
-    "kwargs",
+    "self", "input_ids", "attention_mask", "position_ids", "cache", "inputs_embeds", "labels", "use_cache",
+    "logits_to_keep", "kwargs",
 )
 _CONDITIONAL_GENERATION_PARAMETERS = (
-    "self",
-    "input_ids",
-    "pixel_values",
-    "image_grid_thw",
-    "attention_mask",
-    "position_ids",
-    "cache",
-    "inputs_embeds",
-    "labels",
-    "use_cache",
-    "logits_to_keep",
-    "mm_encoder_outputs",
-    "kwargs",
+    "self", "input_ids", "pixel_values", "image_grid_thw", "attention_mask", "position_ids", "cache", "inputs_embeds",
+    "labels", "use_cache", "logits_to_keep", "mm_encoder_outputs", "kwargs",
+)
+
+_TEXT_MODEL_PARAMETERS = (
+    "self", "input_ids", "attention_mask", "position_ids", "cache", "inputs_embeds", "use_cache", "kwargs",
 )
 
 _r3_subsystems = {
-    "o_gate": True,
-    "qk_rel_clip": True,
-    "v_norm": True,
-    "router_post": True,
-    "qkv_transpose": True,
+    "o_gate": True, "qk_rel_clip": True, "v_norm": True, "router_post": True, "qkv_transpose": True,
+    "selective_gc": True,
 }
 
 
@@ -154,22 +135,16 @@ def _is_plain_unweighted_norm(norm: nn.Module) -> bool:
 
 def _is_plain_cuda_param(param: torch.Tensor) -> bool:
     return (
-        type(param) is nn.Parameter
-        and param.is_cuda
-        and param.dtype in _SUPPORTED_DTYPES
+        type(param) is nn.Parameter and param.is_cuda and param.dtype in _SUPPORTED_DTYPES
         and (not param.numel() or bool(param.data_ptr()))
     )
 
 
 def _valid_pos_ids_4d(states: torch.Tensor, position_ids: torch.Tensor | None) -> bool:
     return (
-        position_ids is not None
-        and states.dim() == 4
-        and position_ids.is_cuda
-        and position_ids.device == states.device
-        and position_ids.dim() == 2
-        and position_ids.dtype in (torch.int32, torch.int64)
-        and position_ids.shape[1] == states.shape[1]
+        position_ids is not None and states.dim() == 4 and position_ids.is_cuda
+        and position_ids.device == states.device and position_ids.dim() == 2
+        and position_ids.dtype in (torch.int32, torch.int64) and position_ids.shape[1] == states.shape[1]
         and position_ids.shape[0] in (1, states.shape[0])
     )
 
@@ -179,35 +154,23 @@ def _is_sigmoid_score_fn(score_fn) -> bool:
 
 
 def _can_fuse_attention_residual(
-    module: nn.Module,
-    block_states: torch.Tensor,
-    partial_block_states: torch.Tensor,
-    query: torch.Tensor,
+    module: nn.Module, block_states: torch.Tensor, partial_block_states: torch.Tensor, query: torch.Tensor,
 ) -> bool:
     return (
-        uses_inkling2_kernels()
-        and partial_block_states.is_cuda
-        and block_states.is_cuda
+        uses_inkling2_kernels() and partial_block_states.is_cuda and block_states.is_cuda
         and (query.is_cuda or partial_block_states.device == query.device)
-        and partial_block_states.dtype in _SUPPORTED_DTYPES
-        and block_states.dtype in _SUPPORTED_DTYPES
-        and query.dtype in _SUPPORTED_DTYPES
-        and type(module.query) is nn.Parameter
-        and (not query.numel() or bool(query.data_ptr()))
-        and _is_plain_unweighted_norm(module.norm)
+        and partial_block_states.dtype in _SUPPORTED_DTYPES and block_states.dtype in _SUPPORTED_DTYPES
+        and query.dtype in _SUPPORTED_DTYPES and type(module.query) is nn.Parameter
+        and (not query.numel() or bool(query.data_ptr())) and _is_plain_unweighted_norm(module.norm)
     )
 
 
 def _can_fuse_message_gate(module: nn.Module, hidden_states: torch.Tensor, message: torch.Tensor) -> bool:
     return (
-        uses_inkling2_kernels()
-        and hidden_states.is_cuda
-        and message.is_cuda
+        uses_inkling2_kernels() and hidden_states.is_cuda and message.is_cuda
         and (module.down_proj.weight.is_cuda or hidden_states.device == module.down_proj.weight.device)
-        and hidden_states.dtype in _SUPPORTED_DTYPES
-        and message.dtype in _SUPPORTED_DTYPES
-        and module.down_proj.weight.dtype in _SUPPORTED_DTYPES
-        and _is_plain_unweighted_norm(module.norm)
+        and hidden_states.dtype in _SUPPORTED_DTYPES and message.dtype in _SUPPORTED_DTYPES
+        and module.down_proj.weight.dtype in _SUPPORTED_DTYPES and _is_plain_unweighted_norm(module.norm)
     )
 
 
@@ -218,9 +181,7 @@ def _router_forward(self, hidden_states: torch.Tensor) -> tuple[torch.Tensor, to
     logits = F.linear(flat, self.weight.float())
     bias = self.e_score_correction_bias
     if (
-        r3_subsystem_enabled("router_post")
-        and _is_sigmoid_score_fn(self.score_fn)
-        and type(bias) is torch.Tensor
+        r3_subsystem_enabled("router_post") and _is_sigmoid_score_fn(self.score_fn) and type(bias) is torch.Tensor
         and can_fuse_topk_router_post(logits, bias, self.top_k)
     ):
         weights, indices = inkling2_topk_router_post(
@@ -259,18 +220,10 @@ def _gate_projection(linear: nn.Module, inputs: torch.Tensor) -> torch.Tensor:
 def _can_pack_gate_projs(module: nn.Module) -> bool:
     fg, mg = module.forget_gate_proj, module.message_gate_proj
     return (
-        type(fg) is nn.Linear
-        and type(mg) is nn.Linear
-        and type(fg).forward is nn.Linear.forward
-        and type(mg).forward is nn.Linear.forward
-        and fg.bias is None
-        and mg.bias is None
-        and _has_no_hooks(fg)
-        and _has_no_hooks(mg)
-        and type(fg.weight) is nn.Parameter
-        and type(mg.weight) is nn.Parameter
-        and fg.weight.dtype == mg.weight.dtype
-        and fg.weight.dtype in _SUPPORTED_DTYPES
+        type(fg) is nn.Linear and type(mg) is nn.Linear and type(fg).forward is nn.Linear.forward
+        and type(mg).forward is nn.Linear.forward and fg.bias is None and mg.bias is None and _has_no_hooks(fg)
+        and _has_no_hooks(mg) and type(fg.weight) is nn.Parameter and type(mg.weight) is nn.Parameter
+        and fg.weight.dtype == mg.weight.dtype and fg.weight.dtype in _SUPPORTED_DTYPES
         and (not fg.weight.numel() or bool(fg.weight.data_ptr()))
         and (not mg.weight.numel() or bool(mg.weight.data_ptr()))
     )
@@ -348,18 +301,10 @@ def _is_fusable_lm_head(model: nn.Module, hidden_states: torch.Tensor) -> bool:
     softcap_mod = getattr(model, "logit_softcap", None)
     softcap = getattr(softcap_mod, "softcap", None)
     return (
-        model.loss_function is ForCausalLMLoss
-        and type(head) is nn.Linear
-        and type(head).forward is nn.Linear.forward
-        and head.bias is None
-        and _has_no_hooks(head)
-        and softcap_mod is not None
-        and _has_no_hooks(softcap_mod)
-        and isinstance(softcap, int | float)
-        and softcap > 0.0
-        and type(head.weight) is nn.Parameter
-        and (not head.weight.numel() or bool(head.weight.data_ptr()))
-        and hidden_states.dtype in _SUPPORTED_DTYPES
+        model.loss_function is ForCausalLMLoss and type(head) is nn.Linear and type(head).forward is nn.Linear.forward
+        and head.bias is None and _has_no_hooks(head) and softcap_mod is not None and _has_no_hooks(softcap_mod)
+        and isinstance(softcap, int | float) and softcap > 0.0 and type(head.weight) is nn.Parameter
+        and (not head.weight.numel() or bool(head.weight.data_ptr())) and hidden_states.dtype in _SUPPORTED_DTYPES
         and head.weight.dtype in _SUPPORTED_DTYPES
     )
 
@@ -388,10 +333,7 @@ def _resolve_skip_logits(
 
 @torch.compiler.disable
 def _supervised_softcap_loss(
-    model: nn.Module,
-    hidden_states: torch.Tensor,
-    labels: torch.Tensor | None,
-    kwargs: dict,
+    model: nn.Module, hidden_states: torch.Tensor, labels: torch.Tensor | None, kwargs: dict,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Softcapped cross-entropy over ``shift_labels != ignore_index`` only, matching ``ForCausalLMLoss`` without
     materializing the ``[B, S, V]`` fp32 logits or projecting masked prompt positions."""
@@ -434,15 +376,8 @@ def _supervised_softcap_loss(
 
     if supervised_hidden.is_cuda:
         result = liger_fused_linear_cross_entropy(
-            supervised_hidden.contiguous(),
-            weight,
-            supervised_targets.contiguous(),
-            None,
-            ignore_index=ignore_index,
-            reduction="sum",
-            softcap=softcap,
-            accum_dtype=torch.float32,
-            return_predicted_tokens=True,
+            supervised_hidden.contiguous(), weight, supervised_targets.contiguous(), None, ignore_index=ignore_index,
+            reduction="sum", softcap=softcap, accum_dtype=torch.float32, return_predicted_tokens=True,
         )
         loss_sum, predicted = result.loss, result.predicted_tokens
         correct = (predicted == supervised_targets).sum()
@@ -481,62 +416,49 @@ def _score_head_or_fallback(
     return loss, logits, None
 
 
+def _run_lm_forward(
+    self, upstream, output_cls, *, conditional: bool, labels, logits_to_keep, skip_logits, base_kw: dict, kwargs: dict,
+):
+    kwargs.pop("return_token_accuracy", None)
+    on_cuda = _on_cuda_inputs(base_kw["input_ids"], base_kw["inputs_embeds"])
+    if not _resolve_skip_logits(self, labels, kwargs, skip_logits, on_cuda=on_cuda):
+        return upstream(self, labels=labels, logits_to_keep=logits_to_keep, **base_kw, **kwargs)
+    kwargs_no_rd = {k: v for k, v in kwargs.items() if k != "return_dict"}
+    outputs = self.model(**base_kw, **kwargs_no_rd)
+    loss, logits, token_accuracy = _score_head_or_fallback(
+        self, _slice_logits_to_keep(outputs.last_hidden_state, logits_to_keep), labels, kwargs
+    )
+    out_kw = {
+        "loss": loss, "logits": logits, "cache": outputs.cache, "hidden_states": outputs.hidden_states,
+        "attentions": outputs.attentions, "router_logits": outputs.router_logits,
+    }
+    if conditional:
+        out_kw["image_outputs"] = outputs.image_outputs
+        out_kw["video_outputs"] = outputs.video_outputs
+    result = output_cls(**out_kw)
+    if token_accuracy is not None:
+        result["token_accuracy"] = token_accuracy
+    return result
+
+
 def _causal_lm_forward(upstream, output_cls):
-    """Training forwards with labels score supervised tokens through the fused softcap CE; every other call runs
-    ``upstream``."""
+    """Training forwards with labels score supervised tokens through fused softcap CE; all other calls run upstream."""
 
     @takes_legacy_cache_names
     def forward(
-        self,
-        input_ids: torch.LongTensor | None = None,
-        attention_mask: torch.Tensor | None = None,
-        position_ids: torch.LongTensor | None = None,
-        cache=None,
-        inputs_embeds: torch.Tensor | None = None,
-        labels: torch.LongTensor | None = None,
-        use_cache: bool | None = None,
-        logits_to_keep: int | torch.Tensor = 0,
-        skip_logits: bool | None = None,
-        **kwargs,
+        self, input_ids: torch.LongTensor | None = None, attention_mask: torch.Tensor | None = None,
+        position_ids: torch.LongTensor | None = None, cache=None, inputs_embeds: torch.Tensor | None = None,
+        labels: torch.LongTensor | None = None, use_cache: bool | None = None, logits_to_keep: int | torch.Tensor = 0,
+        skip_logits: bool | None = None, **kwargs,
     ):
-        kwargs.pop("return_token_accuracy", None)
-        on_cuda = _on_cuda_inputs(input_ids, inputs_embeds)
-        if not _resolve_skip_logits(self, labels, kwargs, skip_logits, on_cuda=on_cuda):
-            return upstream(
-                self,
-                input_ids=input_ids,
-                attention_mask=attention_mask,
-                position_ids=position_ids,
-                cache=cache,
-                inputs_embeds=inputs_embeds,
-                labels=labels,
-                use_cache=use_cache,
-                logits_to_keep=logits_to_keep,
-                **kwargs,
-            )
-        kwargs.pop("return_dict", None)
-        outputs = self.model(
-            input_ids=input_ids,
-            attention_mask=attention_mask,
-            position_ids=position_ids,
-            cache=cache,
-            inputs_embeds=inputs_embeds,
-            use_cache=use_cache,
-            **kwargs,
+        base_kw = {
+            "input_ids": input_ids, "attention_mask": attention_mask, "position_ids": position_ids, "cache": cache,
+            "inputs_embeds": inputs_embeds, "use_cache": use_cache,
+        }
+        return _run_lm_forward(
+            self, upstream, output_cls, conditional=False, labels=labels, logits_to_keep=logits_to_keep,
+            skip_logits=skip_logits, base_kw=base_kw, kwargs=kwargs,
         )
-        kept = _slice_logits_to_keep(outputs.last_hidden_state, logits_to_keep)
-        loss, logits, token_accuracy = _score_head_or_fallback(self, kept, labels, kwargs)
-        result = output_cls(
-            loss=loss,
-            logits=logits,
-            cache=outputs.cache,
-            hidden_states=outputs.hidden_states,
-            attentions=outputs.attentions,
-            router_logits=outputs.router_logits,
-        )
-        if token_accuracy is not None:
-            result["token_accuracy"] = token_accuracy
-        return result
 
     return forward
 
@@ -546,67 +468,21 @@ def _conditional_generation_forward(upstream, output_cls):
 
     @takes_legacy_cache_names
     def forward(
-        self,
-        input_ids: torch.LongTensor | None = None,
-        pixel_values: torch.Tensor | None = None,
-        image_grid_thw: torch.LongTensor | None = None,
-        attention_mask: torch.Tensor | None = None,
-        position_ids: torch.LongTensor | None = None,
-        cache=None,
-        inputs_embeds: torch.Tensor | None = None,
-        labels: torch.LongTensor | None = None,
-        use_cache: bool | None = None,
-        logits_to_keep: int | torch.Tensor = 0,
-        mm_encoder_outputs=None,
-        skip_logits: bool | None = None,
-        **kwargs,
+        self, input_ids: torch.LongTensor | None = None, pixel_values: torch.Tensor | None = None,
+        image_grid_thw: torch.LongTensor | None = None, attention_mask: torch.Tensor | None = None,
+        position_ids: torch.LongTensor | None = None, cache=None, inputs_embeds: torch.Tensor | None = None,
+        labels: torch.LongTensor | None = None, use_cache: bool | None = None, logits_to_keep: int | torch.Tensor = 0,
+        mm_encoder_outputs=None, skip_logits: bool | None = None, **kwargs,
     ):
-        kwargs.pop("return_token_accuracy", None)
-        on_cuda = _on_cuda_inputs(input_ids, inputs_embeds)
-        if not _resolve_skip_logits(self, labels, kwargs, skip_logits, on_cuda=on_cuda):
-            return upstream(
-                self,
-                input_ids=input_ids,
-                pixel_values=pixel_values,
-                image_grid_thw=image_grid_thw,
-                attention_mask=attention_mask,
-                position_ids=position_ids,
-                cache=cache,
-                inputs_embeds=inputs_embeds,
-                labels=labels,
-                use_cache=use_cache,
-                logits_to_keep=logits_to_keep,
-                mm_encoder_outputs=mm_encoder_outputs,
-                **kwargs,
-            )
-        kwargs.pop("return_dict", None)
-        outputs = self.model(
-            input_ids=input_ids,
-            pixel_values=pixel_values,
-            image_grid_thw=image_grid_thw,
-            attention_mask=attention_mask,
-            position_ids=position_ids,
-            cache=cache,
-            inputs_embeds=inputs_embeds,
-            use_cache=use_cache,
-            mm_encoder_outputs=mm_encoder_outputs,
-            **kwargs,
+        base_kw = {
+            "input_ids": input_ids, "pixel_values": pixel_values, "image_grid_thw": image_grid_thw,
+            "attention_mask": attention_mask, "position_ids": position_ids, "cache": cache,
+            "inputs_embeds": inputs_embeds, "use_cache": use_cache, "mm_encoder_outputs": mm_encoder_outputs,
+        }
+        return _run_lm_forward(
+            self, upstream, output_cls, conditional=True, labels=labels, logits_to_keep=logits_to_keep,
+            skip_logits=skip_logits, base_kw=base_kw, kwargs=kwargs,
         )
-        kept = _slice_logits_to_keep(outputs.last_hidden_state, logits_to_keep)
-        loss, logits, token_accuracy = _score_head_or_fallback(self, kept, labels, kwargs)
-        result = output_cls(
-            loss=loss,
-            logits=logits,
-            cache=outputs.cache,
-            hidden_states=outputs.hidden_states,
-            attentions=outputs.attentions,
-            image_outputs=outputs.image_outputs,
-            video_outputs=outputs.video_outputs,
-            router_logits=outputs.router_logits,
-        )
-        if token_accuracy is not None:
-            result["token_accuracy"] = token_accuracy
-        return result
 
     return forward
 
@@ -661,10 +537,7 @@ def _decoder_layer_forward(upstream):
         )
         positions = kwargs.get("position_ids") if kwargs.get("cache") is None else None
         convolutions = (
-            attention.k_proj.sconv,
-            attention.v_proj.sconv,
-            self.post_attention_convolution,
-            self.post_mlp_convolution,
+            attention.k_proj.sconv, attention.v_proj.sconv, self.post_attention_convolution, self.post_mlp_convolution,
         )
         for convolution in convolutions:
             convolution.document_positions = positions
@@ -763,29 +636,20 @@ def _can_fuse_short_conv(
     module: nn.Module, hidden_states: torch.Tensor, cache, kwargs: dict, *, is_dynamic: bool
 ) -> bool:
     if not (
-        uses_inkling2_kernels()
-        and hidden_states.is_cuda
-        and cache is None
-        and kwargs.get("seq_idx") is None
-        and hidden_states.dtype in _SUPPORTED_DTYPES
-        and _has_no_hooks(module)
+        uses_inkling2_kernels() and hidden_states.is_cuda and cache is None and kwargs.get("seq_idx") is None
+        and hidden_states.dtype in _SUPPORTED_DTYPES and _has_no_hooks(module)
     ):
         return False
     if is_dynamic:
         sw = module.static_weight
         return (
-            sw.is_cuda
-            and sw.dtype in _SUPPORTED_DTYPES
-            and type(sw) is nn.Parameter
+            sw.is_cuda and sw.dtype in _SUPPORTED_DTYPES and type(sw) is nn.Parameter
             and (not sw.numel() or bool(sw.data_ptr()))
         )
     conv = module.conv1d
     return (
-        _has_no_hooks(conv)
-        and conv.weight.is_cuda
-        and conv.weight.dtype in _SUPPORTED_DTYPES
-        and type(conv.weight) is nn.Parameter
-        and (not conv.weight.numel() or bool(conv.weight.data_ptr()))
+        _has_no_hooks(conv) and conv.weight.is_cuda and conv.weight.dtype in _SUPPORTED_DTYPES
+        and type(conv.weight) is nn.Parameter and (not conv.weight.numel() or bool(conv.weight.data_ptr()))
         and (conv.bias is None or (type(conv.bias) is nn.Parameter and conv.bias.dtype in _SUPPORTED_DTYPES))
     )
 
@@ -803,12 +667,7 @@ def _short_convolution_forward(upstream):
         taps = () if cache is not None else _layer_crossing_taps(self, hidden_states)
         if not taps:
             return upstream(
-                self,
-                hidden_states,
-                dynamic_input,
-                cache=cache,
-                conv_mask=conv_mask,
-                cache_offset=cache_offset,
+                self, hidden_states, dynamic_input, cache=cache, conv_mask=conv_mask, cache_offset=cache_offset,
                 **kwargs,
             )
         input_dtype = hidden_states.dtype
@@ -843,12 +702,7 @@ def _dynamic_short_convolution_forward(upstream):
         taps = () if cache is not None else _layer_crossing_taps(self, hidden_states)
         if not taps:
             return upstream(
-                self,
-                hidden_states,
-                dynamic_input,
-                cache=cache,
-                conv_mask=conv_mask,
-                cache_offset=cache_offset,
+                self, hidden_states, dynamic_input, cache=cache, conv_mask=conv_mask, cache_offset=cache_offset,
                 **kwargs,
             )
         kernel_size = self.conv_kernel_size
@@ -879,8 +733,7 @@ def warm_inkling2_residuals(model: nn.Module) -> None:
     if not uses_inkling2_kernels() or not torch.cuda.is_available():
         return
     text_backbones = [
-        module
-        for module in model.modules()
+        module for module in model.modules()
         if isinstance(module, inkling2_modeling.Inkling2TextModel | inkling2_loop_modeling.Inkling2LoopTextModel)
     ]
     if not text_backbones:
@@ -931,13 +784,14 @@ def warm_inkling2_residuals(model: nn.Module) -> None:
     for h_dt, m_dt, proj_dt, raw_dt, eps in sorted(gate_shapes, key=str):
         warm_message_gate_kernels(device, h_dt, m_dt, proj_dt, raw_dt, hidden, eps)
 
-    short_conv_shapes: set[tuple] = set()
-    dyn_conv_shapes: set[tuple] = set()
-    short_conv_cls = (inkling2_modeling.Inkling2ShortConvolution, inkling2_loop_modeling.Inkling2LoopShortConvolution)
-    dyn_conv_cls = (
-        inkling2_modeling.Inkling2DynamicShortConvolution,
-        inkling2_loop_modeling.Inkling2LoopDynamicShortConvolution,
-    )
+    def pair(name: str):
+        return (getattr(inkling2_modeling, f"Inkling2{name}"), getattr(inkling2_loop_modeling, f"Inkling2Loop{name}"))
+
+    short_conv_shapes, dyn_conv_shapes = set(), set()
+    gate_dims, clip_specs, rms_specs, router_specs = set(), set(), set(), set()
+    short_conv_cls, dyn_conv_cls = pair("ShortConvolution"), pair("DynamicShortConvolution")
+    gated_out_cls, q_proj_cls, kv_proj_cls = pair("GatedOutputProjection"), pair("QueryProjection"), pair("KeyValueProjection")
+    rel_bias_cls, log_scaled_cls, l2_clip_cls = pair("RelativePositionBias"), pair("LogScaledL2Clip"), pair("L2Clip")
     for module in backbone.modules():
         if isinstance(module, short_conv_cls):
             w = module.conv1d.weight
@@ -946,90 +800,44 @@ def warm_inkling2_residuals(model: nn.Module) -> None:
                 train_w = bool(w.requires_grad or (has_b and module.conv1d.bias.requires_grad))
                 short_conv_shapes.add((embed_dtype, w.dtype, w.shape[0], w.shape[-1], has_b, train_w))
         elif isinstance(module, dyn_conv_cls):
-            sw = module.static_weight
-            dyn_dt = module.weight_proj.weight.dtype
+            sw, dyn_dt = module.static_weight, module.weight_proj.weight.dtype
             if sw.dtype in _SUPPORTED_DTYPES and dyn_dt in _SUPPORTED_DTYPES:
                 hdim = sw.shape[-1] // module.num_heads
                 dyn_conv_shapes.add((embed_dtype, sw.dtype, dyn_dt, module.num_heads, hdim, sw.shape[0], bool(sw.requires_grad)))
-
-    for x_dt, w_dt, ch, ks, has_b, train_w in sorted(short_conv_shapes, key=str):
-        warm_short_conv_kernels(device, x_dt, w_dt, ch, ks, has_bias=has_b, train_weight=train_w)
-    for x_dt, sw_dt, dyn_dt, nh, hd, ks, train_sw in sorted(dyn_conv_shapes, key=str):
-        warm_dynamic_short_conv_kernels(device, x_dt, sw_dt, dyn_dt, nh, hd, ks, train_static=train_sw)
-
-    gate_dims: set[int] = set()
-    clip_specs: set[tuple[int, int, bool, bool, bool, bool]] = set()
-    rms_specs: set[tuple[int, int, bool]] = set()
-    router_specs: set[tuple[int, int]] = set()
-    gated_out_cls = (
-        inkling2_modeling.Inkling2GatedOutputProjection,
-        inkling2_loop_modeling.Inkling2LoopGatedOutputProjection,
-    )
-    q_proj_cls = (inkling2_modeling.Inkling2QueryProjection, inkling2_loop_modeling.Inkling2LoopQueryProjection)
-    kv_proj_cls = (
-        inkling2_modeling.Inkling2KeyValueProjection,
-        inkling2_loop_modeling.Inkling2LoopKeyValueProjection,
-    )
-    rel_bias_cls = (
-        inkling2_modeling.Inkling2RelativePositionBias,
-        inkling2_loop_modeling.Inkling2LoopRelativePositionBias,
-    )
-    log_scaled_cls = (
-        inkling2_modeling.Inkling2LogScaledL2Clip,
-        inkling2_loop_modeling.Inkling2LoopLogScaledL2Clip,
-    )
-    l2_clip_cls = (inkling2_modeling.Inkling2L2Clip, inkling2_loop_modeling.Inkling2LoopL2Clip)
-    for module in backbone.modules():
-        if isinstance(module, gated_out_cls):
+        elif isinstance(module, gated_out_cls):
             gate_dims.add(module.linear.in_features)
-        elif isinstance(module, q_proj_cls):
-            has_log = isinstance(module.norm, log_scaled_cls)
+        elif isinstance(module, q_proj_cls + rel_bias_cls):
             nh, hd = module.norm.scale.shape
-            clip_specs.add((nh, hd, True, has_log, True, bool(module.norm.scale.requires_grad)))
+            clip_specs.add((nh, hd, True, isinstance(module.norm, log_scaled_cls), isinstance(module, q_proj_cls), bool(module.norm.scale.requires_grad)))
         elif isinstance(module, kv_proj_cls):
             nh = module.linear.out_features // module.head_dim
             if isinstance(module.norm, l2_clip_cls):
                 clip_specs.add((nh, module.head_dim, False, False, True, False))
             else:
                 rms_specs.add((nh, module.head_dim, True))
-        elif isinstance(module, rel_bias_cls):
-            has_log = isinstance(module.norm, log_scaled_cls)
-            nh, hd = module.norm.scale.shape
-            clip_specs.add((nh, hd, True, has_log, False, bool(module.norm.scale.requires_grad)))
-        elif hasattr(module, "num_experts") and hasattr(module, "top_k"):
-            ne, tk = module.num_experts, module.top_k
-            if isinstance(ne, int) and isinstance(tk, int):
-                router_specs.add((ne, tk))
+        elif isinstance(getattr(module, "num_experts", None), int) and isinstance(getattr(module, "top_k", None), int):
+            router_specs.add((module.num_experts, module.top_k))
+    for x_dt, w_dt, ch, ks, has_b, train_w in sorted(short_conv_shapes, key=str):
+        warm_short_conv_kernels(device, x_dt, w_dt, ch, ks, has_bias=has_b, train_weight=train_w)
+    for x_dt, sw_dt, dyn_dt, nh, hd, ks, train_sw in sorted(dyn_conv_shapes, key=str):
+        warm_dynamic_short_conv_kernels(device, x_dt, sw_dt, dyn_dt, nh, hd, ks, train_static=train_sw)
     warm_inkling2_r3_kernels(
-        device,
-        embed_dtype,
-        gate_dims=tuple(sorted(gate_dims)),
-        clip_specs=tuple(sorted(clip_specs)),
-        rms_specs=tuple(sorted(rms_specs)),
-        router_specs=tuple(sorted(router_specs)),
+        device, embed_dtype, gate_dims=tuple(sorted(gate_dims)), clip_specs=tuple(sorted(clip_specs)),
+        rms_specs=tuple(sorted(rms_specs)), router_specs=tuple(sorted(router_specs)),
     )
 
     lm_head = getattr(model, "lm_head", None)
     softcap_mod = getattr(model, "logit_softcap", None)
     if (
-        isinstance(lm_head, nn.Linear)
-        and lm_head.weight.device.type == "cuda"
-        and lm_head.weight.dtype in _SUPPORTED_DTYPES
-        and softcap_mod is not None
+        isinstance(lm_head, nn.Linear) and lm_head.weight.device.type == "cuda"
+        and lm_head.weight.dtype in _SUPPORTED_DTYPES and softcap_mod is not None
     ):
         probe_h = torch.zeros((2, hidden), device=device, dtype=lm_head.weight.dtype, requires_grad=True)
         probe_t = torch.zeros((2,), device=device, dtype=torch.long)
         probe_w = lm_head.weight if lm_head.weight.requires_grad else lm_head.weight.detach()
         res = liger_fused_linear_cross_entropy(
-            probe_h,
-            probe_w,
-            probe_t,
-            None,
-            ignore_index=LABEL_IGNORE_INDEX,
-            reduction="sum",
-            softcap=float(softcap_mod.softcap),
-            accum_dtype=torch.float32,
-            return_predicted_tokens=True,
+            probe_h, probe_w, probe_t, None, ignore_index=LABEL_IGNORE_INDEX, reduction="sum",
+            softcap=float(softcap_mod.softcap), accum_dtype=torch.float32, return_predicted_tokens=True,
         )
         torch.autograd.grad(res.loss, (probe_h, probe_w) if probe_w.requires_grad else (probe_h,))
 
@@ -1038,11 +846,8 @@ def _unweighted_rms_norm_forward(upstream):
     @functools.wraps(upstream)
     def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
         if (
-            r3_subsystem_enabled("v_norm")
-            and hidden_states.is_cuda
-            and hidden_states.dtype in _SUPPORTED_DTYPES
-            and hidden_states.dim() >= 1
-            and can_fuse_head_dim(hidden_states.shape[-1])
+            r3_subsystem_enabled("v_norm") and hidden_states.is_cuda and hidden_states.dtype in _SUPPORTED_DTYPES
+            and hidden_states.dim() >= 1 and can_fuse_head_dim(hidden_states.shape[-1])
         ):
             return inkling2_unweighted_rms_norm(hidden_states, self.eps)
         return upstream(self, hidden_states)
@@ -1055,11 +860,8 @@ def _l2_clip_forward(upstream):
     @functools.wraps(upstream)
     def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
         if (
-            r3_subsystem_enabled("qk_rel_clip")
-            and hidden_states.is_cuda
-            and hidden_states.dtype in _SUPPORTED_DTYPES
-            and hidden_states.dim() >= 1
-            and can_fuse_head_dim(hidden_states.shape[-1])
+            r3_subsystem_enabled("qk_rel_clip") and hidden_states.is_cuda and hidden_states.dtype in _SUPPORTED_DTYPES
+            and hidden_states.dim() >= 1 and can_fuse_head_dim(hidden_states.shape[-1])
         ):
             return inkling2_l2_clip(hidden_states, None, self.threshold)
         return upstream(self, hidden_states)
@@ -1072,13 +874,9 @@ def _scaled_l2_clip_forward(upstream):
     @functools.wraps(upstream)
     def forward(self, hidden_states: torch.Tensor, position_ids: torch.Tensor | None = None) -> torch.Tensor:
         if (
-            r3_subsystem_enabled("qk_rel_clip")
-            and hidden_states.is_cuda
-            and hidden_states.dtype in _SUPPORTED_DTYPES
-            and hidden_states.dim() >= 2
-            and _is_plain_cuda_param(self.scale)
-            and self.scale.device == hidden_states.device
-            and hidden_states.shape[-2:] == self.scale.shape
+            r3_subsystem_enabled("qk_rel_clip") and hidden_states.is_cuda and hidden_states.dtype in _SUPPORTED_DTYPES
+            and hidden_states.dim() >= 2 and _is_plain_cuda_param(self.scale)
+            and self.scale.device == hidden_states.device and hidden_states.shape[-2:] == self.scale.shape
             and can_fuse_head_dim(hidden_states.shape[-1])
         ):
             return inkling2_l2_clip(hidden_states, self.scale, self.threshold)
@@ -1092,11 +890,8 @@ def _log_scale_forward(upstream):
     @functools.wraps(upstream)
     def forward(self, hidden_states: torch.Tensor, position_ids: torch.Tensor) -> torch.Tensor:
         if (
-            r3_subsystem_enabled("qk_rel_clip")
-            and hidden_states.is_cuda
-            and hidden_states.dtype in _SUPPORTED_DTYPES
-            and _valid_pos_ids_4d(hidden_states, position_ids)
-            and self.log_scaling_n_floor > 0
+            r3_subsystem_enabled("qk_rel_clip") and hidden_states.is_cuda and hidden_states.dtype in _SUPPORTED_DTYPES
+            and _valid_pos_ids_4d(hidden_states, position_ids) and self.log_scaling_n_floor > 0
         ):
             return inkling2_log_scale(hidden_states, position_ids, self.log_scaling_alpha, self.log_scaling_n_floor)
         return upstream(self, hidden_states, position_ids)
@@ -1108,24 +903,14 @@ def _log_scaled_l2_clip_forward(upstream):
     @functools.wraps(upstream)
     def forward(self, hidden_states: torch.Tensor, position_ids: torch.Tensor) -> torch.Tensor:
         if (
-            r3_subsystem_enabled("qk_rel_clip")
-            and hidden_states.is_cuda
-            and hidden_states.dtype in _SUPPORTED_DTYPES
-            and _valid_pos_ids_4d(hidden_states, position_ids)
-            and _is_plain_cuda_param(self.scale)
-            and self.scale.device == hidden_states.device
-            and hidden_states.shape[-2:] == self.scale.shape
-            and can_fuse_head_dim(hidden_states.shape[-1])
-            and _has_no_hooks(self.l2_clip)
-            and _has_no_hooks(self.log_scale)
-            and self.log_scale.log_scaling_n_floor > 0
+            r3_subsystem_enabled("qk_rel_clip") and hidden_states.is_cuda and hidden_states.dtype in _SUPPORTED_DTYPES
+            and _valid_pos_ids_4d(hidden_states, position_ids) and _is_plain_cuda_param(self.scale)
+            and self.scale.device == hidden_states.device and hidden_states.shape[-2:] == self.scale.shape
+            and can_fuse_head_dim(hidden_states.shape[-1]) and _has_no_hooks(self.l2_clip)
+            and _has_no_hooks(self.log_scale) and self.log_scale.log_scaling_n_floor > 0
         ):
             return inkling2_l2_clip(
-                hidden_states,
-                self.scale,
-                self.l2_clip.threshold,
-                position_ids,
-                self.log_scale.log_scaling_alpha,
+                hidden_states, self.scale, self.l2_clip.threshold, position_ids, self.log_scale.log_scaling_alpha,
                 self.log_scale.log_scaling_n_floor,
             )
         return upstream(self, hidden_states, position_ids)
@@ -1145,37 +930,25 @@ def _query_projection_forward(upstream):
         states = self.linear(hidden_states)
         states = states.view(*states.shape[:-1], -1, self.head_dim)
         if (
-            states.is_cuda
-            and states.dtype in _SUPPORTED_DTYPES
-            and states.dim() == 4
+            states.is_cuda and states.dtype in _SUPPORTED_DTYPES and states.dim() == 4
             and can_fuse_head_dim(self.head_dim)
         ):
             norm_fwd = type(norm).forward
             if (
-                getattr(norm_fwd, _IS_INKLING2_SCALED_L2_CLIP_ATTR, False)
-                and _is_plain_cuda_param(norm.scale)
-                and norm.scale.device == states.device
-                and states.shape[-2:] == norm.scale.shape
+                getattr(norm_fwd, _IS_INKLING2_SCALED_L2_CLIP_ATTR, False) and _is_plain_cuda_param(norm.scale)
+                and norm.scale.device == states.device and states.shape[-2:] == norm.scale.shape
             ):
                 return inkling2_l2_clip(states, norm.scale, norm.threshold, transpose_bh=True)
             if (
                 getattr(norm_fwd, _IS_INKLING2_LOG_SCALED_L2_CLIP_ATTR, False)
-                and _valid_pos_ids_4d(states, position_ids)
-                and _is_plain_cuda_param(norm.scale)
-                and norm.scale.device == states.device
-                and states.shape[-2:] == norm.scale.shape
-                and _has_no_hooks(norm.l2_clip)
-                and _has_no_hooks(norm.log_scale)
+                and _valid_pos_ids_4d(states, position_ids) and _is_plain_cuda_param(norm.scale)
+                and norm.scale.device == states.device and states.shape[-2:] == norm.scale.shape
+                and _has_no_hooks(norm.l2_clip) and _has_no_hooks(norm.log_scale)
                 and norm.log_scale.log_scaling_n_floor > 0
             ):
                 return inkling2_l2_clip(
-                    states,
-                    norm.scale,
-                    norm.l2_clip.threshold,
-                    position_ids,
-                    norm.log_scale.log_scaling_alpha,
-                    norm.log_scale.log_scaling_n_floor,
-                    transpose_bh=True,
+                    states, norm.scale, norm.l2_clip.threshold, position_ids, norm.log_scale.log_scaling_alpha,
+                    norm.log_scale.log_scaling_n_floor, transpose_bh=True,
                 )
         return norm(states, position_ids).transpose(1, 2)
 
@@ -1196,9 +969,7 @@ def _key_value_projection_forward(upstream):
         )
         states = states.view(*states.shape[:-1], -1, self.head_dim)
         if (
-            states.is_cuda
-            and states.dtype in _SUPPORTED_DTYPES
-            and states.dim() == 4
+            states.is_cuda and states.dtype in _SUPPORTED_DTYPES and states.dim() == 4
             and can_fuse_head_dim(self.head_dim)
         ):
             norm_fwd = type(norm).forward
@@ -1215,16 +986,95 @@ def _gated_output_projection_forward(upstream):
     @functools.wraps(upstream)
     def forward(self, attn_output: torch.Tensor, hidden_states: torch.Tensor) -> torch.Tensor:
         if (
-            r3_subsystem_enabled("o_gate")
-            and attn_output.is_cuda
-            and hidden_states.is_cuda
-            and attn_output.device == hidden_states.device
-            and attn_output.dtype in _SUPPORTED_DTYPES
+            r3_subsystem_enabled("o_gate") and attn_output.is_cuda and hidden_states.is_cuda
+            and attn_output.device == hidden_states.device and attn_output.dtype in _SUPPORTED_DTYPES
         ):
             gate_raw = self.gate_proj(hidden_states)
             if gate_raw.is_cuda and gate_raw.dtype in _SUPPORTED_DTYPES and gate_raw.shape == attn_output.shape:
                 return self.linear(inkling2_sigmoid_gate(attn_output, gate_raw))
         return upstream(self, attn_output, hidden_states)
+
+    return forward
+
+
+def _make_selective_gc_func(orig, skip_indices: frozenset[int], call_idx: list[int]):
+    def dispatch(function, *args, **kwargs):
+        idx = call_idx[0]
+        call_idx[0] = idx + 1
+        return function(*args, **kwargs) if idx in skip_indices else orig(function, *args, **kwargs)
+
+    dispatch.__wrapped__ = orig
+    return dispatch
+
+
+_SELECTIVE_GC_MAX_TOKENS, _SELECTIVE_GC_SAFETY_GIB, _SELECTIVE_GC_GIB_PER_LAYER_1K = 24576, 11.0, 0.315
+
+
+def _build_selective_gc_plan(model: nn.Module, probe: torch.Tensor) -> frozenset[int] | None:
+    if not (
+        r3_subsystem_enabled("selective_gc") and model.training and torch.is_grad_enabled()
+        and probe.is_cuda and probe.dim() >= 2
+    ):
+        return None
+    if (torch.distributed.is_initialized() and torch.distributed.get_world_size() > 1) or any(
+        isinstance(m, nn.Dropout) and m.p > 0.0 for m in model.layers.modules()
+    ):
+        return None
+    n_passes = getattr(model.config, "loop_num_passes", 1)
+    if n_passes > 1:
+        ls, le = model.config.loop_layer_index_start, model.config.loop_layer_index_end
+        ordered = list(model.layers[:ls]) + list(model.layers[ls:le]) * n_passes + list(model.layers[le:])
+    else:
+        ordered = list(model.layers)
+    calls = [
+        getattr(layer, "attention_type", None) == "full_attention" for layer in ordered
+        if getattr(layer, "gradient_checkpointing", False)
+        and getattr(layer, "_gradient_checkpointing_func", None) is not None
+    ]
+    if not calls:
+        return None
+    total_tokens = int(probe.shape[0] * probe.shape[1])
+    if total_tokens > _SELECTIVE_GC_MAX_TOKENS:
+        return None
+    t_k = total_tokens / 1024.0
+    total_gib = torch.cuda.get_device_properties(probe.device).total_memory / (1024**3)
+    avail_gib = total_gib - _SELECTIVE_GC_SAFETY_GIB - torch.cuda.memory_allocated(probe.device) / (1024**3) - 1.75 * t_k
+    per_layer_gib = _SELECTIVE_GC_GIB_PER_LAYER_1K * t_k
+    skip_count = max(0, min(len(calls), int(avail_gib // per_layer_gib))) if (avail_gib > 0.0 and per_layer_gib > 0.0) else 0
+    if not skip_count:
+        return None
+    ordered_idxs = [i for i, f in enumerate(calls) if f] + [i for i, f in enumerate(calls) if not f]
+    return frozenset(ordered_idxs[:skip_count])
+
+
+def _text_model_forward(upstream):
+    """VRAM-budget-aware selective gradient checkpointing per forward pass, prioritizing full-attention layers."""
+
+    @takes_legacy_cache_names
+    @functools.wraps(upstream)
+    def forward(
+        self, input_ids: torch.LongTensor | None = None, attention_mask: torch.Tensor | None = None,
+        position_ids: torch.LongTensor | None = None, cache=None, inputs_embeds: torch.Tensor | None = None,
+        use_cache: bool | None = None, **kwargs,
+    ):
+        probe = inputs_embeds if inputs_embeds is not None else input_ids
+        skip = _build_selective_gc_plan(self, probe) if (cache is None and probe is not None) else None
+        saved: list[tuple[nn.Module, object]] = []
+        if skip:
+            call_idx = [0]
+            for layer in self.layers:
+                orig = getattr(layer, "_gradient_checkpointing_func", None)
+                if getattr(layer, "gradient_checkpointing", False) and orig is not None:
+                    saved.append((layer, orig))
+                    layer._gradient_checkpointing_func = _make_selective_gc_func(orig, skip, call_idx)
+        try:
+            return upstream(
+                self, input_ids=input_ids, attention_mask=attention_mask, position_ids=position_ids, cache=cache,
+                inputs_embeds=inputs_embeds, use_cache=use_cache, **kwargs,
+            )
+        finally:
+            for layer, orig in saved:
+                layer._gradient_checkpointing_func = orig
 
     return forward
 
@@ -1242,99 +1092,36 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     block_residual = cls("BlockAttentionResidual")
     if block_residual.forward is _block_attention_residual_forward:
         return
-    causal_lm = cls("ForCausalLM")
-    conditional_gen = cls("ForConditionalGeneration")
     output_cls = cls("CausalLMOutputWithPast")
-    swiglu = cls("SoftcappedSwiGLU")
-    unweighted_norm = cls("UnweightedRMSNorm")
-    l2_clip = cls("L2Clip")
-    scaled_l2_clip = cls("ScaledL2Clip")
-    log_scale = cls("LogScale")
-    log_scaled_l2_clip = cls("LogScaledL2Clip")
-    q_proj = cls("QueryProjection")
-    kv_proj = cls("KeyValueProjection")
-    gated_out = cls("GatedOutputProjection")
-    upstream = {
-        "relative_distance": modeling.get_relative_distance,
-        "relative_position_bias": cls("RelativePositionBias").forward,
-        "short_convolution": cls("ShortConvolution").forward,
-        "dynamic_short_convolution": cls("DynamicShortConvolution").forward,
-        "softcapped_swiglu": swiglu.forward,
-        "causal_lm": causal_lm.forward,
-        "conditional_gen": conditional_gen.forward,
-        "unweighted_rms_norm": unweighted_norm.forward,
-        "l2_clip": l2_clip.forward,
-        "scaled_l2_clip": scaled_l2_clip.forward,
-        "log_scale": log_scale.forward,
-        "log_scaled_l2_clip": log_scaled_l2_clip.forward,
-        "query_projection": q_proj.forward,
-        "key_value_projection": kv_proj.forward,
-        "gated_output_projection": gated_out.forward,
-    }
-    verify_upstream_parameters(
-        upstream["relative_distance"], ("inputs_embeds", "cache", "is_sliding"), "_relative_distance_forward"
+    specs = (
+        ("RelativePositionBias", ("self", "hidden_states", "relative_distance", "position_ids"), _relative_position_bias_forward),
+        ("ShortConvolution", _CONVOLUTION_PARAMETERS, _short_convolution_forward),
+        ("DynamicShortConvolution", _CONVOLUTION_PARAMETERS, _dynamic_short_convolution_forward),
+        ("SoftcappedSwiGLU", ("self", "gate", "up"), _softcapped_swiglu_forward),
+        ("TextModel", _TEXT_MODEL_PARAMETERS, _text_model_forward),
+        ("ForCausalLM", _CAUSAL_LM_PARAMETERS, lambda u: _causal_lm_forward(u, output_cls)),
+        ("ForConditionalGeneration", _CONDITIONAL_GENERATION_PARAMETERS, lambda u: _conditional_generation_forward(u, output_cls)),
+        ("UnweightedRMSNorm", ("self", "hidden_states"), _unweighted_rms_norm_forward),
+        ("L2Clip", ("self", "hidden_states"), _l2_clip_forward),
+        ("ScaledL2Clip", ("self", "hidden_states", "position_ids"), _scaled_l2_clip_forward),
+        ("LogScale", ("self", "hidden_states", "position_ids"), _log_scale_forward),
+        ("LogScaledL2Clip", ("self", "hidden_states", "position_ids"), _log_scaled_l2_clip_forward),
+        ("QueryProjection", ("self", "hidden_states", "position_ids"), _query_projection_forward),
+        ("KeyValueProjection", _KV_PROJ_PARAMETERS, _key_value_projection_forward),
+        ("GatedOutputProjection", ("self", "attn_output", "hidden_states"), _gated_output_projection_forward),
     )
+    rel_dist_up = modeling.get_relative_distance
+    verify_upstream_parameters(rel_dist_up, ("inputs_embeds", "cache", "is_sliding"), "_relative_distance_forward")
     verify_upstream_parameters(
-        upstream["relative_position_bias"],
-        ("self", "hidden_states", "relative_distance", "position_ids"),
-        "_relative_position_bias_forward",
+        block_residual.forward, ("self", "block_states", "partial_block_states"), "_block_attention_residual_forward"
     )
-    verify_upstream_parameters(upstream["short_convolution"], _CONVOLUTION_PARAMETERS, "_short_convolution_forward")
-    verify_upstream_parameters(
-        upstream["dynamic_short_convolution"], _CONVOLUTION_PARAMETERS, "_dynamic_short_convolution_forward"
-    )
-    verify_upstream_parameters(
-        block_residual.forward,
-        ("self", "block_states", "partial_block_states"),
-        "_block_attention_residual_forward",
-    )
-    verify_upstream_parameters(upstream["softcapped_swiglu"], ("self", "gate", "up"), "_softcapped_swiglu_forward")
-    verify_upstream_parameters(upstream["causal_lm"], _CAUSAL_LM_PARAMETERS, "_causal_lm_forward")
-    verify_upstream_parameters(
-        upstream["conditional_gen"], _CONDITIONAL_GENERATION_PARAMETERS, "_conditional_generation_forward"
-    )
-    verify_upstream_parameters(
-        upstream["unweighted_rms_norm"], ("self", "hidden_states"), "_unweighted_rms_norm_forward"
-    )
-    verify_upstream_parameters(upstream["l2_clip"], ("self", "hidden_states"), "_l2_clip_forward")
-    verify_upstream_parameters(
-        upstream["scaled_l2_clip"], ("self", "hidden_states", "position_ids"), "_scaled_l2_clip_forward"
-    )
-    verify_upstream_parameters(upstream["log_scale"], ("self", "hidden_states", "position_ids"), "_log_scale_forward")
-    verify_upstream_parameters(
-        upstream["log_scaled_l2_clip"], ("self", "hidden_states", "position_ids"), "_log_scaled_l2_clip_forward"
-    )
-    verify_upstream_parameters(
-        upstream["query_projection"], ("self", "hidden_states", "position_ids"), "_query_projection_forward"
-    )
-    verify_upstream_parameters(
-        upstream["key_value_projection"], _KV_PROJ_PARAMETERS, "_key_value_projection_forward"
-    )
-    verify_upstream_parameters(
-        upstream["gated_output_projection"],
-        ("self", "attn_output", "hidden_states"),
-        "_gated_output_projection_forward",
-    )
-    modeling.get_relative_distance = _relative_distance_forward(upstream["relative_distance"])
+    resolved = [(cls(name), params, wrapper) for name, params, wrapper in specs]
+    for target, params, wrapper in resolved:
+        verify_upstream_parameters(target.forward, params, getattr(wrapper, "__name__", target.__name__))
+    modeling.get_relative_distance = _relative_distance_forward(rel_dist_up)
     patch_layer_forward(block_residual, _block_attention_residual_forward)
-    patch_layer_forward(
-        cls("RelativePositionBias"), _relative_position_bias_forward(upstream["relative_position_bias"])
-    )
-    patch_layer_forward(cls("ShortConvolution"), _short_convolution_forward(upstream["short_convolution"]))
-    patch_layer_forward(
-        cls("DynamicShortConvolution"), _dynamic_short_convolution_forward(upstream["dynamic_short_convolution"])
-    )
-    patch_layer_forward(swiglu, _softcapped_swiglu_forward(upstream["softcapped_swiglu"]))
-    patch_layer_forward(causal_lm, _causal_lm_forward(upstream["causal_lm"], output_cls))
-    patch_layer_forward(conditional_gen, _conditional_generation_forward(upstream["conditional_gen"], output_cls))
-    patch_layer_forward(unweighted_norm, _unweighted_rms_norm_forward(upstream["unweighted_rms_norm"]))
-    patch_layer_forward(l2_clip, _l2_clip_forward(upstream["l2_clip"]))
-    patch_layer_forward(scaled_l2_clip, _scaled_l2_clip_forward(upstream["scaled_l2_clip"]))
-    patch_layer_forward(log_scale, _log_scale_forward(upstream["log_scale"]))
-    patch_layer_forward(log_scaled_l2_clip, _log_scaled_l2_clip_forward(upstream["log_scaled_l2_clip"]))
-    patch_layer_forward(q_proj, _query_projection_forward(upstream["query_projection"]))
-    patch_layer_forward(kv_proj, _key_value_projection_forward(upstream["key_value_projection"]))
-    patch_layer_forward(gated_out, _gated_output_projection_forward(upstream["gated_output_projection"]))
+    for target, _, wrapper in resolved:
+        patch_layer_forward(target, wrapper(target.forward))
     for name in decoder_layers:
         layer = cls(name)
         patch_layer_forward(layer, _decoder_layer_forward(layer.forward))
@@ -1348,14 +1135,12 @@ def apply_inkling2_patches() -> None:
     message_gate = inkling2_loop_modeling.Inkling2LoopMessageGate
     if message_residual.forward is not _message_attention_residual_forward:
         verify_upstream_parameters(
-            message_residual.forward,
-            ("self", "block_states", "partial_block_states", "loop_layer_idx"),
+            message_residual.forward, ("self", "block_states", "partial_block_states", "loop_layer_idx"),
             "_message_attention_residual_forward",
         )
         verify_upstream_parameters(message_gate.forward, ("self", "hidden_states", "message"), "_message_gate_forward")
     _patch_module(
-        inkling2_loop_modeling,
-        "Inkling2Loop",
+        inkling2_loop_modeling, "Inkling2Loop",
         ("SlidingDecoderLayer", "FullDecoderLayer", "SlidingLoopDecoderLayer", "FullLoopDecoderLayer"),
     )
     if message_residual.forward is not _message_attention_residual_forward:

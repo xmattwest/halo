@@ -26,9 +26,7 @@ def _is_plain_parameter(param: torch.Tensor | None, *, allow_none: bool = False)
     if param is None:
         return allow_none
     return (
-        type(param) is nn.Parameter
-        and type(param.data) is torch.Tensor
-        and not param.is_meta
+        type(param) is nn.Parameter and type(param.data) is torch.Tensor and not param.is_meta
         and (not param.numel() or bool(param.data_ptr()))
     )
 
@@ -54,13 +52,8 @@ class _FusedPeftLoraLinearIdentityFn(torch.autograd.Function):
 
     @staticmethod
     def forward(
-        ctx,
-        x: torch.Tensor,
-        weight: torch.Tensor,
-        bias: torch.Tensor | None,
-        lora_a: torch.Tensor,
-        lora_b: torch.Tensor,
-        scaling: float,
+        ctx, x: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor | None, lora_a: torch.Tensor,
+        lora_b: torch.Tensor, scaling: float,
     ) -> torch.Tensor:
         orig_shape = x.shape
         out_features = weight.shape[0]
@@ -76,12 +69,8 @@ class _FusedPeftLoraLinearIdentityFn(torch.autograd.Function):
                 out_2d.addmm_(h, lora_b.t(), beta=1.0, alpha=scaling)
 
         need_dx, need_dw, need_dbias, need_da, need_db = ctx.needs_input_grad[:5]
-        ctx.has_bias = bias is not None
-        ctx.scaling = float(scaling)
-        ctx.orig_shape = orig_shape
-        ctx.out_features = out_features
-        ctx.n_rows = n_rows
-        ctx.save_x = bool(need_da or need_dw)
+        ctx.has_bias, ctx.scaling, ctx.orig_shape = bias is not None, float(scaling), orig_shape
+        ctx.out_features, ctx.n_rows, ctx.save_x = out_features, n_rows, bool(need_da or need_dw)
         ctx.save_h = bool(need_db)
         saved: list[torch.Tensor] = [weight, lora_a, lora_b]
         if ctx.save_x:
@@ -137,14 +126,8 @@ class _FusedPeftLoraLinearDropoutFn(torch.autograd.Function):
 
     @staticmethod
     def forward(
-        ctx,
-        x: torch.Tensor,
-        x_dropped: torch.Tensor,
-        weight: torch.Tensor,
-        bias: torch.Tensor | None,
-        lora_a: torch.Tensor,
-        lora_b: torch.Tensor,
-        scaling: float,
+        ctx, x: torch.Tensor, x_dropped: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor | None,
+        lora_a: torch.Tensor, lora_b: torch.Tensor, scaling: float,
     ) -> torch.Tensor:
         orig_shape = x.shape
         out_features = weight.shape[0]
@@ -161,13 +144,8 @@ class _FusedPeftLoraLinearDropoutFn(torch.autograd.Function):
                 out_2d.addmm_(h, lora_b.t(), beta=1.0, alpha=scaling)
 
         need_dx, need_dxd, need_dw, need_dbias, need_da, need_db = ctx.needs_input_grad[:6]
-        ctx.has_bias = bias is not None
-        ctx.scaling = float(scaling)
-        ctx.orig_shape = orig_shape
-        ctx.n_rows = n_rows
-        ctx.save_x = bool(need_dw)
-        ctx.save_xd = bool(need_da)
-        ctx.save_h = bool(need_db)
+        ctx.has_bias, ctx.scaling, ctx.orig_shape, ctx.n_rows = bias is not None, float(scaling), orig_shape, n_rows
+        ctx.save_x, ctx.save_xd, ctx.save_h = bool(need_dw), bool(need_da), bool(need_db)
         saved: list[torch.Tensor] = [weight, lora_a, lora_b]
         if ctx.save_x:
             saved.append(x_2d)
@@ -219,16 +197,9 @@ class _FusedPeftLoraLinearDropoutFn(torch.autograd.Function):
 
 def _resolve_fusable_adapter(module: peft_lora_layer.Linear, x: torch.Tensor, args: tuple, kwargs: dict) -> str | None:
     if (
-        not fused_peft_lora_enabled()
-        or args
-        or kwargs
-        or module.disable_adapters
-        or module.merged
-        or getattr(module, "fan_in_fan_out", False)
-        or getattr(module, "is_target_conv_1d_layer", False)
-        or type(x) is not torch.Tensor
-        or not x.is_cuda
-        or x.dim() < 2
+        not fused_peft_lora_enabled() or args or kwargs or module.disable_adapters or module.merged
+        or getattr(module, "fan_in_fan_out", False) or getattr(module, "is_target_conv_1d_layer", False)
+        or type(x) is not torch.Tensor or not x.is_cuda or x.dim() < 2
     ):
         return None
     active = [name for name in module.active_adapters if name in module.lora_A]
@@ -241,33 +212,21 @@ def _resolve_fusable_adapter(module: peft_lora_layer.Linear, x: torch.Tensor, ar
     lora_a = module.lora_A[adapter]
     lora_b = module.lora_B[adapter]
     if not (
-        type(base) is nn.Linear
-        and type(base).forward is nn.Linear.forward
-        and _has_no_hooks(base)
-        and type(lora_a) is nn.Linear
-        and type(lora_a).forward is nn.Linear.forward
-        and lora_a.bias is None
-        and _has_no_hooks(lora_a)
-        and type(lora_b) is nn.Linear
-        and type(lora_b).forward is nn.Linear.forward
-        and lora_b.bias is None
-        and _has_no_hooks(lora_b)
+        type(base) is nn.Linear and type(base).forward is nn.Linear.forward and _has_no_hooks(base)
+        and type(lora_a) is nn.Linear and type(lora_a).forward is nn.Linear.forward and lora_a.bias is None
+        and _has_no_hooks(lora_a) and type(lora_b) is nn.Linear and type(lora_b).forward is nn.Linear.forward
+        and lora_b.bias is None and _has_no_hooks(lora_b)
     ):
         return None
     w, b, a_w, b_w = base.weight, base.bias, lora_a.weight, lora_b.weight
     if not (
-        _is_plain_parameter(w)
-        and _is_plain_parameter(b, allow_none=True)
-        and _is_plain_parameter(a_w)
+        _is_plain_parameter(w) and _is_plain_parameter(b, allow_none=True) and _is_plain_parameter(a_w)
         and _is_plain_parameter(b_w)
     ):
         return None
     dtype = w.dtype
     if (
-        dtype not in _SUPPORTED_COMPUTE_DTYPES
-        or x.dtype != dtype
-        or a_w.dtype != dtype
-        or b_w.dtype != dtype
+        dtype not in _SUPPORTED_COMPUTE_DTYPES or x.dtype != dtype or a_w.dtype != dtype or b_w.dtype != dtype
         or (b is not None and b.dtype != dtype)
     ):
         return None

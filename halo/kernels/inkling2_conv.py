@@ -21,21 +21,8 @@ def _pow2_block(dim: int) -> int:
 
 @triton.jit(do_not_specialize=["batch", "seq_len"])
 def _short_conv1d_fwd_kernel(
-    x_ptr,
-    w_ptr,
-    b_ptr,
-    mask_ptr,
-    doc_ptr,
-    out_ptr,
-    batch,
-    seq_len,
-    hidden: tl.constexpr,
-    inv_scale,
-    K: tl.constexpr,
-    HAS_BIAS: tl.constexpr,
-    HAS_MASK: tl.constexpr,
-    HAS_DOC: tl.constexpr,
-    BLOCK_D: tl.constexpr,
+    x_ptr, w_ptr, b_ptr, mask_ptr, doc_ptr, out_ptr, batch, seq_len, hidden: tl.constexpr, inv_scale, K: tl.constexpr,
+    HAS_BIAS: tl.constexpr, HAS_MASK: tl.constexpr, HAS_DOC: tl.constexpr, BLOCK_D: tl.constexpr,
 ):
     pid_bt = tl.program_id(0).to(tl.int64)
     pid_d = tl.program_id(1).to(tl.int64)
@@ -65,19 +52,8 @@ def _short_conv1d_fwd_kernel(
 
 @triton.jit(do_not_specialize=["batch", "seq_len"])
 def _short_conv1d_bwd_dx_kernel(
-    dout_ptr,
-    w_ptr,
-    mask_ptr,
-    doc_ptr,
-    dx_ptr,
-    batch,
-    seq_len,
-    hidden: tl.constexpr,
-    inv_scale,
-    K: tl.constexpr,
-    HAS_MASK: tl.constexpr,
-    HAS_DOC: tl.constexpr,
-    BLOCK_D: tl.constexpr,
+    dout_ptr, w_ptr, mask_ptr, doc_ptr, dx_ptr, batch, seq_len, hidden: tl.constexpr, inv_scale, K: tl.constexpr,
+    HAS_MASK: tl.constexpr, HAS_DOC: tl.constexpr, BLOCK_D: tl.constexpr,
 ):
     pid_bt = tl.program_id(0).to(tl.int64)
     pid_d = tl.program_id(1).to(tl.int64)
@@ -110,23 +86,9 @@ def _short_conv1d_bwd_dx_kernel(
 
 @triton.jit(do_not_specialize=["batch", "seq_len", "chunk_bt"])
 def _short_conv1d_bwd_dw_kernel(
-    dout_ptr,
-    x_ptr,
-    mask_ptr,
-    doc_ptr,
-    dw_part_ptr,
-    db_part_ptr,
-    batch,
-    seq_len,
-    chunk_bt,
-    hidden: tl.constexpr,
-    inv_scale,
-    K: tl.constexpr,
-    WRITE_DW: tl.constexpr,
-    WRITE_DB: tl.constexpr,
-    HAS_MASK: tl.constexpr,
-    HAS_DOC: tl.constexpr,
-    BLOCK_D: tl.constexpr,
+    dout_ptr, x_ptr, mask_ptr, doc_ptr, dw_part_ptr, db_part_ptr, batch, seq_len, chunk_bt, hidden: tl.constexpr,
+    inv_scale, K: tl.constexpr, WRITE_DW: tl.constexpr, WRITE_DB: tl.constexpr, HAS_MASK: tl.constexpr,
+    HAS_DOC: tl.constexpr, BLOCK_D: tl.constexpr,
 ):
     pid_d = tl.program_id(0).to(tl.int64)
     pid_s = tl.program_id(1).to(tl.int64)
@@ -169,12 +131,8 @@ def _short_conv1d_bwd_dw_kernel(
 class _ShortConv1d(torch.autograd.Function):
     @staticmethod
     def forward(
-        ctx,
-        hidden_states: torch.Tensor,
-        weight: torch.Tensor,
-        bias: torch.Tensor | None,
-        mask_u8: torch.Tensor | None,
-        doc_pos_i32: torch.Tensor | None,
+        ctx, hidden_states: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor | None,
+        mask_u8: torch.Tensor | None, doc_pos_i32: torch.Tensor | None,
     ) -> torch.Tensor:
         batch, seq_len, hidden = hidden_states.shape
         kernel_size = weight.shape[1]
@@ -186,31 +144,16 @@ class _ShortConv1d(torch.autograd.Function):
         if x_c.numel() > 0:
             grid = (batch * seq_len, triton.cdiv(hidden, _CONV_BLOCK_D))
             _short_conv1d_fwd_kernel[grid](
-                x_c,
-                w_c,
-                b_c if b_c is not None else x_c,
-                mask_u8 if mask_u8 is not None else x_c,
-                doc_pos_i32 if doc_pos_i32 is not None else x_c,
-                out,
-                batch,
-                seq_len,
-                hidden,
-                inv_scale,
-                K=kernel_size,
-                HAS_BIAS=b_c is not None,
-                HAS_MASK=mask_u8 is not None,
-                HAS_DOC=doc_pos_i32 is not None,
+                x_c, w_c, b_c if b_c is not None else x_c, mask_u8 if mask_u8 is not None else x_c,
+                doc_pos_i32 if doc_pos_i32 is not None else x_c, out, batch, seq_len, hidden, inv_scale, K=kernel_size,
+                HAS_BIAS=b_c is not None, HAS_MASK=mask_u8 is not None, HAS_DOC=doc_pos_i32 is not None,
                 BLOCK_D=_CONV_BLOCK_D,
             )
-        ctx.inv_scale = inv_scale
-        ctx.kernel_size = kernel_size
-        ctx.has_bias = b_c is not None
-        ctx.has_mask = mask_u8 is not None
-        ctx.has_doc = doc_pos_i32 is not None
+        ctx.inv_scale, ctx.kernel_size, ctx.has_bias = inv_scale, kernel_size, b_c is not None
+        ctx.has_mask, ctx.has_doc = mask_u8 is not None, doc_pos_i32 is not None
         ctx.save_for_backward(
             x_c if (weight.requires_grad or (bias is not None and bias.requires_grad)) else torch.empty(0, device=x_c.device),
-            w_c,
-            b_c if b_c is not None else torch.empty(0, device=x_c.device),
+            w_c, b_c if b_c is not None else torch.empty(0, device=x_c.device),
             mask_u8 if mask_u8 is not None else torch.empty(0, device=x_c.device, dtype=torch.uint8),
             doc_pos_i32 if doc_pos_i32 is not None else torch.empty(0, device=x_c.device, dtype=torch.int32),
         )
@@ -231,19 +174,9 @@ class _ShortConv1d(torch.autograd.Function):
         if need_x and dout_c.numel() > 0:
             grid = (batch * seq_len, triton.cdiv(hidden, _CONV_BLOCK_D))
             _short_conv1d_bwd_dx_kernel[grid](
-                dout_c,
-                w_c,
-                mask_u8 if mask_u8 is not None else dout_c,
-                doc_pos if doc_pos is not None else dout_c,
-                dx,
-                batch,
-                seq_len,
-                hidden,
-                ctx.inv_scale,
-                K=ctx.kernel_size,
-                HAS_MASK=ctx.has_mask,
-                HAS_DOC=ctx.has_doc,
-                BLOCK_D=_CONV_BLOCK_D,
+                dout_c, w_c, mask_u8 if mask_u8 is not None else dout_c, doc_pos if doc_pos is not None else dout_c,
+                dx, batch, seq_len, hidden, ctx.inv_scale, K=ctx.kernel_size, HAS_MASK=ctx.has_mask,
+                HAS_DOC=ctx.has_doc, BLOCK_D=_CONV_BLOCK_D,
             )
 
         dw = None
@@ -253,8 +186,7 @@ class _ShortConv1d(torch.autograd.Function):
             split_bt = max(1, min(32, triton.cdiv(total_bt, 128)))
             chunk_bt = triton.cdiv(total_bt, split_bt)
             dw_part = (
-                torch.empty((split_bt, hidden, ctx.kernel_size), device=dout_c.device, dtype=torch.float32)
-                if need_w
+                torch.empty((split_bt, hidden, ctx.kernel_size), device=dout_c.device, dtype=torch.float32) if need_w
                 else dout_c
             )
             db_part = (
@@ -262,23 +194,10 @@ class _ShortConv1d(torch.autograd.Function):
             )
             grid_dw = (triton.cdiv(hidden, _DW_BLOCK_D), split_bt)
             _short_conv1d_bwd_dw_kernel[grid_dw](
-                dout_c,
-                x_saved,
-                mask_u8 if mask_u8 is not None else dout_c,
-                doc_pos if doc_pos is not None else dout_c,
-                dw_part,
-                db_part,
-                batch,
-                seq_len,
-                chunk_bt,
-                hidden,
-                ctx.inv_scale,
-                K=ctx.kernel_size,
-                WRITE_DW=bool(need_w),
-                WRITE_DB=bool(need_b),
-                HAS_MASK=ctx.has_mask,
-                HAS_DOC=ctx.has_doc,
-                BLOCK_D=_DW_BLOCK_D,
+                dout_c, x_saved, mask_u8 if mask_u8 is not None else dout_c,
+                doc_pos if doc_pos is not None else dout_c, dw_part, db_part, batch, seq_len, chunk_bt, hidden,
+                ctx.inv_scale, K=ctx.kernel_size, WRITE_DW=bool(need_w), WRITE_DB=bool(need_b), HAS_MASK=ctx.has_mask,
+                HAS_DOC=ctx.has_doc, BLOCK_D=_DW_BLOCK_D,
             )
             if need_w:
                 dw = dw_part.sum(dim=0).to(w_c.dtype)
@@ -292,10 +211,7 @@ class _ShortConv1d(torch.autograd.Function):
 
 @torch.compiler.disable
 def short_conv1d(
-    hidden_states: torch.Tensor,
-    weight: torch.Tensor,
-    bias: torch.Tensor | None,
-    mask_u8: torch.Tensor | None,
+    hidden_states: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor | None, mask_u8: torch.Tensor | None,
     doc_pos_i32: torch.Tensor | None,
 ) -> torch.Tensor:
     """Channel-last depthwise causal short convolution ``[B, S, D]``."""
@@ -304,20 +220,8 @@ def short_conv1d(
 
 @triton.jit(do_not_specialize=["batch", "seq_len"])
 def _dyn_short_conv1d_fwd_kernel(
-    x_ptr,
-    sw_ptr,
-    dyn_ptr,
-    mask_ptr,
-    doc_ptr,
-    out_ptr,
-    batch,
-    seq_len,
-    num_heads: tl.constexpr,
-    head_dim: tl.constexpr,
-    inv_scale,
-    K: tl.constexpr,
-    HAS_MASK: tl.constexpr,
-    HAS_DOC: tl.constexpr,
+    x_ptr, sw_ptr, dyn_ptr, mask_ptr, doc_ptr, out_ptr, batch, seq_len, num_heads: tl.constexpr,
+    head_dim: tl.constexpr, inv_scale, K: tl.constexpr, HAS_MASK: tl.constexpr, HAS_DOC: tl.constexpr,
     BLOCK_HD: tl.constexpr,
 ):
     pid_bt = tl.program_id(0).to(tl.int64)
@@ -350,25 +254,9 @@ def _dyn_short_conv1d_fwd_kernel(
 
 @triton.jit(do_not_specialize=["batch", "seq_len"])
 def _dyn_short_conv1d_bwd_kernel(
-    dout_ptr,
-    x_ptr,
-    sw_ptr,
-    dyn_ptr,
-    mask_ptr,
-    doc_ptr,
-    dx_ptr,
-    ddyn_ptr,
-    batch,
-    seq_len,
-    num_heads: tl.constexpr,
-    head_dim: tl.constexpr,
-    inv_scale,
-    K: tl.constexpr,
-    WRITE_DX: tl.constexpr,
-    WRITE_DDYN: tl.constexpr,
-    HAS_MASK: tl.constexpr,
-    HAS_DOC: tl.constexpr,
-    BLOCK_HD: tl.constexpr,
+    dout_ptr, x_ptr, sw_ptr, dyn_ptr, mask_ptr, doc_ptr, dx_ptr, ddyn_ptr, batch, seq_len, num_heads: tl.constexpr,
+    head_dim: tl.constexpr, inv_scale, K: tl.constexpr, WRITE_DX: tl.constexpr, WRITE_DDYN: tl.constexpr,
+    HAS_MASK: tl.constexpr, HAS_DOC: tl.constexpr, BLOCK_HD: tl.constexpr,
 ):
     pid_bt = tl.program_id(0).to(tl.int64)
     pid_h = tl.program_id(1).to(tl.int64)
@@ -418,20 +306,8 @@ def _dyn_short_conv1d_bwd_kernel(
 
 @triton.jit(do_not_specialize=["batch", "seq_len", "chunk_bt"])
 def _dyn_short_conv1d_bwd_dsw_kernel(
-    dout_ptr,
-    x_ptr,
-    mask_ptr,
-    doc_ptr,
-    dsw_part_ptr,
-    batch,
-    seq_len,
-    chunk_bt,
-    hidden: tl.constexpr,
-    inv_scale,
-    K: tl.constexpr,
-    HAS_MASK: tl.constexpr,
-    HAS_DOC: tl.constexpr,
-    BLOCK_D: tl.constexpr,
+    dout_ptr, x_ptr, mask_ptr, doc_ptr, dsw_part_ptr, batch, seq_len, chunk_bt, hidden: tl.constexpr, inv_scale,
+    K: tl.constexpr, HAS_MASK: tl.constexpr, HAS_DOC: tl.constexpr, BLOCK_D: tl.constexpr,
 ):
     pid_d = tl.program_id(0).to(tl.int64)
     pid_s = tl.program_id(1).to(tl.int64)
@@ -459,13 +335,8 @@ def _dyn_short_conv1d_bwd_dsw_kernel(
 class _DynamicShortConv1d(torch.autograd.Function):
     @staticmethod
     def forward(
-        ctx,
-        hidden_states: torch.Tensor,
-        static_weight: torch.Tensor,
-        dyn_weights: torch.Tensor,
-        mask_u8: torch.Tensor | None,
-        doc_pos_i32: torch.Tensor | None,
-        num_heads: int,
+        ctx, hidden_states: torch.Tensor, static_weight: torch.Tensor, dyn_weights: torch.Tensor,
+        mask_u8: torch.Tensor | None, doc_pos_i32: torch.Tensor | None, num_heads: int,
     ) -> torch.Tensor:
         batch, seq_len, hidden = hidden_states.shape
         kernel_size = static_weight.shape[0]
@@ -479,34 +350,14 @@ class _DynamicShortConv1d(torch.autograd.Function):
         if x_c.numel() > 0:
             grid = (batch * seq_len, num_heads)
             _dyn_short_conv1d_fwd_kernel[grid](
-                x_c,
-                sw_c,
-                dyn_c,
-                mask_u8 if mask_u8 is not None else x_c,
-                doc_pos_i32 if doc_pos_i32 is not None else x_c,
-                out,
-                batch,
-                seq_len,
-                num_heads,
-                head_dim,
-                inv_scale,
-                K=kernel_size,
-                HAS_MASK=mask_u8 is not None,
-                HAS_DOC=doc_pos_i32 is not None,
-                BLOCK_HD=block_hd,
+                x_c, sw_c, dyn_c, mask_u8 if mask_u8 is not None else x_c,
+                doc_pos_i32 if doc_pos_i32 is not None else x_c, out, batch, seq_len, num_heads, head_dim, inv_scale,
+                K=kernel_size, HAS_MASK=mask_u8 is not None, HAS_DOC=doc_pos_i32 is not None, BLOCK_HD=block_hd,
             )
-        ctx.inv_scale = inv_scale
-        ctx.kernel_size = kernel_size
-        ctx.num_heads = num_heads
-        ctx.head_dim = head_dim
-        ctx.block_hd = block_hd
-        ctx.has_mask = mask_u8 is not None
-        ctx.has_doc = doc_pos_i32 is not None
+        ctx.inv_scale, ctx.kernel_size, ctx.num_heads, ctx.head_dim = inv_scale, kernel_size, num_heads, head_dim
+        ctx.block_hd, ctx.has_mask, ctx.has_doc = block_hd, mask_u8 is not None, doc_pos_i32 is not None
         ctx.save_for_backward(
-            x_c,
-            sw_c,
-            dyn_c,
-            mask_u8 if mask_u8 is not None else torch.empty(0, device=x_c.device, dtype=torch.uint8),
+            x_c, sw_c, dyn_c, mask_u8 if mask_u8 is not None else torch.empty(0, device=x_c.device, dtype=torch.uint8),
             doc_pos_i32 if doc_pos_i32 is not None else torch.empty(0, device=x_c.device, dtype=torch.int32),
         )
         return out
@@ -526,25 +377,10 @@ class _DynamicShortConv1d(torch.autograd.Function):
         if (need_x or need_dyn) and dout_c.numel() > 0:
             grid = (batch * seq_len, ctx.num_heads)
             _dyn_short_conv1d_bwd_kernel[grid](
-                dout_c,
-                x_c,
-                sw_c,
-                dyn_c,
-                mask_u8 if mask_u8 is not None else dout_c,
-                doc_pos if doc_pos is not None else dout_c,
-                dx if need_x else x_c,
-                ddyn if need_dyn else dyn_c,
-                batch,
-                seq_len,
-                ctx.num_heads,
-                ctx.head_dim,
-                ctx.inv_scale,
-                K=ctx.kernel_size,
-                WRITE_DX=bool(need_x),
-                WRITE_DDYN=bool(need_dyn),
-                HAS_MASK=ctx.has_mask,
-                HAS_DOC=ctx.has_doc,
-                BLOCK_HD=ctx.block_hd,
+                dout_c, x_c, sw_c, dyn_c, mask_u8 if mask_u8 is not None else dout_c,
+                doc_pos if doc_pos is not None else dout_c, dx if need_x else x_c, ddyn if need_dyn else dyn_c, batch,
+                seq_len, ctx.num_heads, ctx.head_dim, ctx.inv_scale, K=ctx.kernel_size, WRITE_DX=bool(need_x),
+                WRITE_DDYN=bool(need_dyn), HAS_MASK=ctx.has_mask, HAS_DOC=ctx.has_doc, BLOCK_HD=ctx.block_hd,
             )
 
         dsw = None
@@ -555,20 +391,9 @@ class _DynamicShortConv1d(torch.autograd.Function):
             dsw_part = torch.empty((split_bt, ctx.kernel_size, hidden), device=dout_c.device, dtype=torch.float32)
             grid_sw = (triton.cdiv(hidden, _DW_BLOCK_D), split_bt)
             _dyn_short_conv1d_bwd_dsw_kernel[grid_sw](
-                dout_c,
-                x_c,
-                mask_u8 if mask_u8 is not None else dout_c,
-                doc_pos if doc_pos is not None else dout_c,
-                dsw_part,
-                batch,
-                seq_len,
-                chunk_bt,
-                hidden,
-                ctx.inv_scale,
-                K=ctx.kernel_size,
-                HAS_MASK=ctx.has_mask,
-                HAS_DOC=ctx.has_doc,
-                BLOCK_D=_DW_BLOCK_D,
+                dout_c, x_c, mask_u8 if mask_u8 is not None else dout_c, doc_pos if doc_pos is not None else dout_c,
+                dsw_part, batch, seq_len, chunk_bt, hidden, ctx.inv_scale, K=ctx.kernel_size, HAS_MASK=ctx.has_mask,
+                HAS_DOC=ctx.has_doc, BLOCK_D=_DW_BLOCK_D,
             )
             dsw = dsw_part.sum(dim=0).to(sw_c.dtype)
         elif need_sw:
@@ -578,25 +403,15 @@ class _DynamicShortConv1d(torch.autograd.Function):
 
 @torch.compiler.disable
 def dynamic_short_conv1d(
-    hidden_states: torch.Tensor,
-    static_weight: torch.Tensor,
-    dyn_weights: torch.Tensor,
-    mask_u8: torch.Tensor | None,
-    doc_pos_i32: torch.Tensor | None,
-    num_heads: int,
+    hidden_states: torch.Tensor, static_weight: torch.Tensor, dyn_weights: torch.Tensor, mask_u8: torch.Tensor | None,
+    doc_pos_i32: torch.Tensor | None, num_heads: int,
 ) -> torch.Tensor:
     """Channel-last dynamic + static short causal convolution ``[B, S, D]``."""
     return _DynamicShortConv1d.apply(hidden_states, static_weight, dyn_weights, mask_u8, doc_pos_i32, num_heads)
 
 
 def warm_short_conv_kernels(
-    device: torch.device,
-    x_dtype: torch.dtype,
-    w_dtype: torch.dtype,
-    hidden: int,
-    kernel_size: int,
-    *,
-    has_bias: bool,
+    device: torch.device, x_dtype: torch.dtype, w_dtype: torch.dtype, hidden: int, kernel_size: int, *, has_bias: bool,
     train_weight: bool,
 ) -> None:
     """Pre-compile forward and backward short-convolution kernels across unmasked, padded, and packed flags."""
@@ -615,15 +430,8 @@ def warm_short_conv_kernels(
 
 
 def warm_dynamic_short_conv_kernels(
-    device: torch.device,
-    x_dtype: torch.dtype,
-    sw_dtype: torch.dtype,
-    dyn_dtype: torch.dtype,
-    num_heads: int,
-    head_dim: int,
-    kernel_size: int,
-    *,
-    train_static: bool,
+    device: torch.device, x_dtype: torch.dtype, sw_dtype: torch.dtype, dyn_dtype: torch.dtype, num_heads: int,
+    head_dim: int, kernel_size: int, *, train_static: bool,
 ) -> None:
     """Pre-compile forward and backward dynamic short-convolution kernels."""
     hidden = num_heads * head_dim

@@ -15,7 +15,6 @@ from halo.kernels.hyper_connection import require_shape
 _NORM_BLOCK = 1024
 _COMBINE_COLS = 128
 _DQUERY_TOKENS = 64
-_ELEM_BLOCK = 1024
 
 
 def _norm_block(hidden: int) -> int:
@@ -33,20 +32,8 @@ def _pad_lanes(count: int) -> int:
 
 @triton.jit(do_not_specialize=["n_tokens"])
 def _attn_res_stats_fwd_kernel(
-    block_ptr,
-    partial_ptr,
-    query_ptr,
-    inv_rms_ptr,
-    logits_ptr,
-    n_tokens,
-    hidden,
-    norm_eps,
-    inv_sqrt_h,
-    B_FIN: tl.constexpr,
-    S: tl.constexpr,
-    Q: tl.constexpr,
-    Q_PAD: tl.constexpr,
-    BLOCK_H: tl.constexpr,
+    block_ptr, partial_ptr, query_ptr, inv_rms_ptr, logits_ptr, n_tokens, hidden, norm_eps, inv_sqrt_h,
+    B_FIN: tl.constexpr, S: tl.constexpr, Q: tl.constexpr, Q_PAD: tl.constexpr, BLOCK_H: tl.constexpr,
 ):
     token = tl.program_id(0).to(tl.int64)
     s = tl.program_id(1)
@@ -68,9 +55,7 @@ def _attn_res_stats_fwd_kernel(
             xp = tl.load(partial_ptr + token * hidden + cols, mask=in_col & (~is_block), other=0.0).to(tl.float32)
             x = tl.where(is_block, xb, xp)
         q_tile = tl.load(
-            query_ptr + q_lane[:, None] * hidden + cols[None, :],
-            mask=in_q[:, None] & in_col[None, :],
-            other=0.0,
+            query_ptr + q_lane[:, None] * hidden + cols[None, :], mask=in_q[:, None] & in_col[None, :], other=0.0,
         ).to(tl.float32)
         squares += x * x
         dots += q_tile * x[None, :]
@@ -83,20 +68,8 @@ def _attn_res_stats_fwd_kernel(
 
 @triton.jit(do_not_specialize=["n_tokens"])
 def _attn_res_combine_fwd_kernel(
-    block_ptr,
-    partial_ptr,
-    inv_rms_ptr,
-    logits_ptr,
-    weights_ptr,
-    out_ptr,
-    n_tokens,
-    hidden,
-    B_FIN: tl.constexpr,
-    S: tl.constexpr,
-    S_PAD: tl.constexpr,
-    Q: tl.constexpr,
-    Q_PAD: tl.constexpr,
-    BLOCK_C: tl.constexpr,
+    block_ptr, partial_ptr, inv_rms_ptr, logits_ptr, weights_ptr, out_ptr, n_tokens, hidden, B_FIN: tl.constexpr,
+    S: tl.constexpr, S_PAD: tl.constexpr, Q: tl.constexpr, Q_PAD: tl.constexpr, BLOCK_C: tl.constexpr,
     SAVE: tl.constexpr,
 ):
     token = tl.program_id(0).to(tl.int64)
@@ -129,32 +102,20 @@ def _attn_res_combine_fwd_kernel(
         safe_b = tl.minimum(s_lane, B_FIN - 1).to(tl.int64)
         block_tile = tl.load(
             block_ptr + (token * B_FIN + safe_b[:, None]) * hidden + cols[None, :],
-            mask=in_b[:, None] & in_col[None, :],
-            other=0.0,
+            mask=in_b[:, None] & in_col[None, :], other=0.0,
         ).to(tl.float32)
         streams = block_tile + tl.where(s_lane[:, None] == B_FIN, 1.0, 0.0) * partial_row[None, :]
         out_tile = tl.sum(scaled[:, :, None] * streams[:, None, :], axis=0)
     tl.store(
-        out_ptr + (token * Q + q_lane[:, None]) * hidden + cols[None, :],
-        out_tile,
+        out_ptr + (token * Q + q_lane[:, None]) * hidden + cols[None, :], out_tile,
         mask=in_q[:, None] & in_col[None, :],
     )
 
 
 @triton.jit(do_not_specialize=["n_tokens"])
 def _attn_res_grad_u_bwd_kernel(
-    grad_out_ptr,
-    block_ptr,
-    partial_ptr,
-    inv_rms_ptr,
-    u_ptr,
-    n_tokens,
-    hidden,
-    B_FIN: tl.constexpr,
-    S: tl.constexpr,
-    Q: tl.constexpr,
-    Q_PAD: tl.constexpr,
-    BLOCK_H: tl.constexpr,
+    grad_out_ptr, block_ptr, partial_ptr, inv_rms_ptr, u_ptr, n_tokens, hidden, B_FIN: tl.constexpr, S: tl.constexpr,
+    Q: tl.constexpr, Q_PAD: tl.constexpr, BLOCK_H: tl.constexpr,
 ):
     token = tl.program_id(0).to(tl.int64)
     s = tl.program_id(1)
@@ -176,8 +137,7 @@ def _attn_res_grad_u_bwd_kernel(
             x = tl.where(is_block, xb, xp)
         g_tile = tl.load(
             grad_out_ptr + (token * Q + q_lane[:, None]) * hidden + cols[None, :],
-            mask=in_q[:, None] & in_col[None, :],
-            other=0.0,
+            mask=in_q[:, None] & in_col[None, :], other=0.0,
         ).to(tl.float32)
         dots += g_tile * x[None, :]
     stream_idx = token * S + s
@@ -187,29 +147,10 @@ def _attn_res_grad_u_bwd_kernel(
 
 @triton.jit(do_not_specialize=["n_tokens"])
 def _attn_res_dx_bwd_kernel(
-    grad_out_ptr,
-    block_ptr,
-    partial_ptr,
-    query_ptr,
-    inv_rms_ptr,
-    logits_ptr,
-    weights_ptr,
-    u_ptr,
-    dl_r_ptr,
-    dblock_ptr,
-    dpartial_ptr,
-    n_tokens,
-    hidden,
-    inv_sqrt_h,
-    B_FIN: tl.constexpr,
-    S: tl.constexpr,
-    S_PAD: tl.constexpr,
-    Q: tl.constexpr,
-    Q_PAD: tl.constexpr,
-    BLOCK_H: tl.constexpr,
-    WRITE_BLOCK: tl.constexpr,
-    WRITE_PARTIAL: tl.constexpr,
-    STORE_DL: tl.constexpr,
+    grad_out_ptr, block_ptr, partial_ptr, query_ptr, inv_rms_ptr, logits_ptr, weights_ptr, u_ptr, dl_r_ptr, dblock_ptr,
+    dpartial_ptr, n_tokens, hidden, inv_sqrt_h, B_FIN: tl.constexpr, S: tl.constexpr, S_PAD: tl.constexpr,
+    Q: tl.constexpr, Q_PAD: tl.constexpr, BLOCK_H: tl.constexpr, WRITE_BLOCK: tl.constexpr,
+    WRITE_PARTIAL: tl.constexpr, STORE_DL: tl.constexpr,
 ):
     token = tl.program_id(0).to(tl.int64)
     s = tl.program_id(1)
@@ -257,13 +198,10 @@ def _attn_res_dx_bwd_kernel(
             x = tl.where(is_block, xb, xp)
         g_tile = tl.load(
             grad_out_ptr + (token * Q + q_lane[:, None]) * hidden + cols[None, :],
-            mask=in_q[:, None] & in_col[None, :],
-            other=0.0,
+            mask=in_q[:, None] & in_col[None, :], other=0.0,
         ).to(tl.float32)
         q_tile = tl.load(
-            query_ptr + q_lane[:, None] * hidden + cols[None, :],
-            mask=in_q[:, None] & in_col[None, :],
-            other=0.0,
+            query_ptr + q_lane[:, None] * hidden + cols[None, :], mask=in_q[:, None] & in_col[None, :], other=0.0,
         ).to(tl.float32)
         dx_hat = tl.sum(w_s[:, None] * g_tile + scaled_dl[:, None] * q_tile, axis=0)
         dx = r_s * dx_hat - coeff * x
@@ -272,9 +210,7 @@ def _attn_res_dx_bwd_kernel(
         elif s < B_FIN:
             if WRITE_BLOCK:
                 tl.store(
-                    dblock_ptr + (token * B_FIN + s) * hidden + cols,
-                    dx.to(dblock_ptr.dtype.element_ty),
-                    mask=in_col,
+                    dblock_ptr + (token * B_FIN + s) * hidden + cols, dx.to(dblock_ptr.dtype.element_ty), mask=in_col,
                 )
         elif WRITE_PARTIAL:
             tl.store(dpartial_ptr + token * hidden + cols, dx.to(dpartial_ptr.dtype.element_ty), mask=in_col)
@@ -282,18 +218,8 @@ def _attn_res_dx_bwd_kernel(
 
 @triton.jit(do_not_specialize=["n_tokens"])
 def _attn_res_dquery_bwd_kernel(
-    dl_r_ptr,
-    block_ptr,
-    partial_ptr,
-    dquery_ptr,
-    n_tokens,
-    hidden,
-    inv_sqrt_h,
-    B_FIN: tl.constexpr,
-    S: tl.constexpr,
-    Q: tl.constexpr,
-    TOK_TILE: tl.constexpr,
-    BLOCK_C: tl.constexpr,
+    dl_r_ptr, block_ptr, partial_ptr, dquery_ptr, n_tokens, hidden, inv_sqrt_h, B_FIN: tl.constexpr, S: tl.constexpr,
+    Q: tl.constexpr, TOK_TILE: tl.constexpr, BLOCK_C: tl.constexpr,
 ):
     q_idx = tl.program_id(0)
     cols = tl.program_id(1) * BLOCK_C + tl.arange(0, BLOCK_C)
@@ -304,28 +230,21 @@ def _attn_res_dquery_bwd_kernel(
         in_tok = toks < n_tokens
         dl_p = tl.load(dl_r_ptr + (toks * S + B_FIN) * Q + q_idx, mask=in_tok, other=0.0)
         xp = tl.load(
-            partial_ptr + toks[:, None] * hidden + cols[None, :],
-            mask=in_tok[:, None] & in_col[None, :],
-            other=0.0,
+            partial_ptr + toks[:, None] * hidden + cols[None, :], mask=in_tok[:, None] & in_col[None, :], other=0.0,
         ).to(tl.float32)
         acc += tl.sum(dl_p[:, None] * xp, axis=0)
         for b in tl.static_range(B_FIN):
             dl_b = tl.load(dl_r_ptr + (toks * S + b) * Q + q_idx, mask=in_tok, other=0.0)
             xb = tl.load(
                 block_ptr + (toks * B_FIN + b)[:, None] * hidden + cols[None, :],
-                mask=in_tok[:, None] & in_col[None, :],
-                other=0.0,
+                mask=in_tok[:, None] & in_col[None, :], other=0.0,
             ).to(tl.float32)
             acc += tl.sum(dl_b[:, None] * xb, axis=0)
     tl.store(dquery_ptr + q_idx * hidden + cols, (acc * inv_sqrt_h).to(dquery_ptr.dtype.element_ty), mask=in_col)
 
 
 def _attn_res_forward(
-    block_states: torch.Tensor,
-    partial_block_states: torch.Tensor,
-    query: torch.Tensor,
-    norm_eps: float,
-    *,
+    block_states: torch.Tensor, partial_block_states: torch.Tensor, query: torch.Tensor, norm_eps: float, *,
     save: bool,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     b_fin, hidden = block_states.shape[-2], block_states.shape[-1]
@@ -344,37 +263,12 @@ def _attn_res_forward(
     block_h = _norm_block(hidden)
     block_c = _combine_block(hidden)
     _attn_res_stats_fwd_kernel[(n_tokens, n_streams)](
-        block_states,
-        partial_block_states,
-        query,
-        inv_rms,
-        logits,
-        n_tokens,
-        hidden,
-        norm_eps,
-        inv_sqrt_h,
-        B_FIN=b_fin,
-        S=n_streams,
-        Q=n_queries,
-        Q_PAD=q_pad,
-        BLOCK_H=block_h,
+        block_states, partial_block_states, query, inv_rms, logits, n_tokens, hidden, norm_eps, inv_sqrt_h,
+        B_FIN=b_fin, S=n_streams, Q=n_queries, Q_PAD=q_pad, BLOCK_H=block_h,
     )
     _attn_res_combine_fwd_kernel[(n_tokens, triton.cdiv(hidden, block_c))](
-        block_states,
-        partial_block_states,
-        inv_rms,
-        logits,
-        weights,
-        out,
-        n_tokens,
-        hidden,
-        B_FIN=b_fin,
-        S=n_streams,
-        S_PAD=_pad_lanes(n_streams),
-        Q=n_queries,
-        Q_PAD=q_pad,
-        BLOCK_C=block_c,
-        SAVE=save,
+        block_states, partial_block_states, inv_rms, logits, weights, out, n_tokens, hidden, B_FIN=b_fin, S=n_streams,
+        S_PAD=_pad_lanes(n_streams), Q=n_queries, Q_PAD=q_pad, BLOCK_C=block_c, SAVE=save,
     )
     return out, inv_rms, logits, weights
 
@@ -382,11 +276,7 @@ def _attn_res_forward(
 class _AttentionResidual(torch.autograd.Function):
     @staticmethod
     def forward(
-        ctx,
-        block_states: torch.Tensor,
-        partial_block_states: torch.Tensor,
-        query: torch.Tensor,
-        norm_eps: float,
+        ctx, block_states: torch.Tensor, partial_block_states: torch.Tensor, query: torch.Tensor, norm_eps: float,
     ) -> torch.Tensor:
         require_shape(partial_block_states, (*block_states.shape[:-2], block_states.shape[-1]), "partial_block_states")
         if query.dim() != 2 or query.shape[0] < 1 or query.shape[1] != block_states.shape[-1]:
@@ -409,8 +299,7 @@ class _AttentionResidual(torch.autograd.Function):
         n_queries = query_c.shape[0]
         n_tokens = partial_c.numel() // hidden
         dblock = (
-            torch.empty_like(block_c)
-            if (need_block and b_fin > 0)
+            torch.empty_like(block_c) if (need_block and b_fin > 0)
             else (torch.zeros_like(block_c) if need_block else None)
         )
         dpartial = torch.empty_like(partial_c) if need_partial else None
@@ -429,69 +318,27 @@ class _AttentionResidual(torch.autograd.Function):
         u = torch.empty_like(logits)
         dl_r = torch.empty_like(logits) if need_query else logits
         _attn_res_grad_u_bwd_kernel[(n_tokens, n_streams)](
-            grad_c,
-            block_c,
-            partial_c,
-            inv_rms,
-            u,
-            n_tokens,
-            hidden,
-            B_FIN=b_fin,
-            S=n_streams,
-            Q=n_queries,
-            Q_PAD=q_pad,
-            BLOCK_H=block_h,
+            grad_c, block_c, partial_c, inv_rms, u, n_tokens, hidden, B_FIN=b_fin, S=n_streams, Q=n_queries,
+            Q_PAD=q_pad, BLOCK_H=block_h,
         )
         write_block = bool(need_block and b_fin > 0)
         _attn_res_dx_bwd_kernel[(n_tokens, n_streams)](
-            grad_c,
-            block_c,
-            partial_c,
-            query_c,
-            inv_rms,
-            logits,
-            weights,
-            u,
-            dl_r,
-            dblock if write_block else block_c,
-            dpartial if need_partial else partial_c,
-            n_tokens,
-            hidden,
-            inv_sqrt_h,
-            B_FIN=b_fin,
-            S=n_streams,
-            S_PAD=_pad_lanes(n_streams),
-            Q=n_queries,
-            Q_PAD=q_pad,
-            BLOCK_H=block_h,
-            WRITE_BLOCK=write_block,
-            WRITE_PARTIAL=bool(need_partial),
-            STORE_DL=bool(need_query),
+            grad_c, block_c, partial_c, query_c, inv_rms, logits, weights, u, dl_r, dblock if write_block else block_c,
+            dpartial if need_partial else partial_c, n_tokens, hidden, inv_sqrt_h, B_FIN=b_fin, S=n_streams,
+            S_PAD=_pad_lanes(n_streams), Q=n_queries, Q_PAD=q_pad, BLOCK_H=block_h, WRITE_BLOCK=write_block,
+            WRITE_PARTIAL=bool(need_partial), STORE_DL=bool(need_query),
         )
         if need_query:
             _attn_res_dquery_bwd_kernel[(n_queries, triton.cdiv(hidden, block_c_width))](
-                dl_r,
-                block_c,
-                partial_c,
-                dquery,
-                n_tokens,
-                hidden,
-                inv_sqrt_h,
-                B_FIN=b_fin,
-                S=n_streams,
-                Q=n_queries,
-                TOK_TILE=_DQUERY_TOKENS,
-                BLOCK_C=block_c_width,
+                dl_r, block_c, partial_c, dquery, n_tokens, hidden, inv_sqrt_h, B_FIN=b_fin, S=n_streams, Q=n_queries,
+                TOK_TILE=_DQUERY_TOKENS, BLOCK_C=block_c_width,
             )
         return dblock, dpartial, dquery, None
 
 
 @torch.compiler.disable
 def attention_residual(
-    block_states: torch.Tensor,
-    partial_block_states: torch.Tensor,
-    query: torch.Tensor,
-    norm_eps: float,
+    block_states: torch.Tensor, partial_block_states: torch.Tensor, query: torch.Tensor, norm_eps: float,
 ) -> torch.Tensor:
     """``softmax(norm(cat(block, partial)) @ query.T / sqrt(H), dim=-2).T @ norm(cat(block, partial))`` in fp32,
     returning ``[..., Q, H]``. Saves no ``fp32`` stream stack, and skips backward state outside autograd."""
@@ -536,16 +383,7 @@ def _dual_norm_fwd_kernel(h_ptr, m_ptr, out_ptr, rstd_ptr, n_tokens, hidden, eps
 
 @triton.jit(do_not_specialize=["n_tokens"])
 def _dual_norm_bwd_kernel(
-    grad_ptr,
-    h_ptr,
-    m_ptr,
-    rstd_ptr,
-    dh_ptr,
-    dm_ptr,
-    n_tokens,
-    hidden,
-    BLOCK_H: tl.constexpr,
-    WRITE_H: tl.constexpr,
+    grad_ptr, h_ptr, m_ptr, rstd_ptr, dh_ptr, dm_ptr, n_tokens, hidden, BLOCK_H: tl.constexpr, WRITE_H: tl.constexpr,
     WRITE_M: tl.constexpr,
 ):
     token = tl.program_id(0).to(tl.int64)
@@ -611,17 +449,8 @@ class _DualRMSNormCat(torch.autograd.Function):
         dm = torch.empty_like(m_c) if need_m else None
         if n_tokens > 0 and (need_h or need_m):
             _dual_norm_bwd_kernel[(n_tokens, 2)](
-                grad_out.contiguous(),
-                h_c,
-                m_c,
-                rstd,
-                dh if need_h else h_c,
-                dm if need_m else m_c,
-                n_tokens,
-                hidden,
-                BLOCK_H=_norm_block(hidden),
-                WRITE_H=bool(need_h),
-                WRITE_M=bool(need_m),
+                grad_out.contiguous(), h_c, m_c, rstd, dh if need_h else h_c, dm if need_m else m_c, n_tokens, hidden,
+                BLOCK_H=_norm_block(hidden), WRITE_H=bool(need_h), WRITE_M=bool(need_m),
             )
         return dh, dm, None, None
 
@@ -634,117 +463,15 @@ def dual_rms_norm_cat(
     return _DualRMSNormCat.apply(hidden_states, message, eps, out_dtype)
 
 
-@triton.jit(do_not_specialize=["n_elems"])
-def _tanh_gate_fwd_kernel(fg_ptr, mg_ptr, h_ptr, m_ptr, out_ptr, n_elems, BLOCK: tl.constexpr):
-    idx = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)
-    mask = idx < n_elems
-    fg = tanh(tl.load(fg_ptr + idx, mask=mask, other=0.0).to(tl.float32))
-    mg = tanh(tl.load(mg_ptr + idx, mask=mask, other=0.0).to(tl.float32))
-    h = tl.load(h_ptr + idx, mask=mask, other=0.0).to(tl.float32)
-    m = tl.load(m_ptr + idx, mask=mask, other=0.0).to(tl.float32)
-    tl.store(out_ptr + idx, (1.0 - fg) * h + mg * m, mask=mask)
-
-
-@triton.jit(do_not_specialize=["n_elems"])
-def _tanh_gate_bwd_kernel(
-    dout_ptr,
-    fg_ptr,
-    mg_ptr,
-    h_ptr,
-    m_ptr,
-    dfg_ptr,
-    dmg_ptr,
-    dh_ptr,
-    dm_ptr,
-    n_elems,
-    BLOCK: tl.constexpr,
-    WRITE_FG: tl.constexpr,
-    WRITE_MG: tl.constexpr,
-    WRITE_H: tl.constexpr,
-    WRITE_M: tl.constexpr,
-):
-    idx = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)
-    mask = idx < n_elems
-    dout = tl.load(dout_ptr + idx, mask=mask, other=0.0).to(tl.float32)
-    fg = tanh(tl.load(fg_ptr + idx, mask=mask, other=0.0).to(tl.float32))
-    mg = tanh(tl.load(mg_ptr + idx, mask=mask, other=0.0).to(tl.float32))
-    h = tl.load(h_ptr + idx, mask=mask, other=0.0).to(tl.float32)
-    m = tl.load(m_ptr + idx, mask=mask, other=0.0).to(tl.float32)
-    if WRITE_FG:
-        dfg = -dout * h * (1.0 - fg * fg)
-        tl.store(dfg_ptr + idx, dfg.to(dfg_ptr.dtype.element_ty), mask=mask)
-    if WRITE_MG:
-        dmg = dout * m * (1.0 - mg * mg)
-        tl.store(dmg_ptr + idx, dmg.to(dmg_ptr.dtype.element_ty), mask=mask)
-    if WRITE_H:
-        tl.store(dh_ptr + idx, (dout * (1.0 - fg)).to(dh_ptr.dtype.element_ty), mask=mask)
-    if WRITE_M:
-        tl.store(dm_ptr + idx, (dout * mg).to(dm_ptr.dtype.element_ty), mask=mask)
-
-
-class _TanhGateCombine(torch.autograd.Function):
-    @staticmethod
-    def forward(
-        ctx,
-        forget_raw: torch.Tensor,
-        message_raw: torch.Tensor,
-        hidden_states: torch.Tensor,
-        message: torch.Tensor,
-    ) -> torch.Tensor:
-        shape = tuple(hidden_states.shape)
-        require_shape(forget_raw, shape, "forget_raw")
-        require_shape(message_raw, shape, "message_raw")
-        require_shape(message, shape, "message")
-        fg_c, mg_c, h_c, m_c = (t.contiguous() for t in (forget_raw, message_raw, hidden_states, message))
-        n_elems = h_c.numel()
-        out = torch.empty(shape, device=h_c.device, dtype=torch.float32)
-        if n_elems > 0:
-            _tanh_gate_fwd_kernel[(triton.cdiv(n_elems, _ELEM_BLOCK),)](
-                fg_c, mg_c, h_c, m_c, out, n_elems, BLOCK=_ELEM_BLOCK
-            )
-        ctx.save_for_backward(fg_c, mg_c, h_c, m_c)
-        return out
-
-    @staticmethod
-    @once_differentiable
-    def backward(ctx, grad_out: torch.Tensor):
-        fg_c, mg_c, h_c, m_c = ctx.saved_tensors
-        need_fg, need_mg, need_h, need_m = ctx.needs_input_grad
-        n_elems = h_c.numel()
-        dfg = torch.empty_like(fg_c) if need_fg else None
-        dmg = torch.empty_like(mg_c) if need_mg else None
-        dh = torch.empty_like(h_c) if need_h else None
-        dm = torch.empty_like(m_c) if need_m else None
-        if n_elems > 0 and (need_fg or need_mg or need_h or need_m):
-            _tanh_gate_bwd_kernel[(triton.cdiv(n_elems, _ELEM_BLOCK),)](
-                grad_out.contiguous(),
-                fg_c,
-                mg_c,
-                h_c,
-                m_c,
-                dfg if need_fg else fg_c,
-                dmg if need_mg else mg_c,
-                dh if need_h else h_c,
-                dm if need_m else m_c,
-                n_elems,
-                BLOCK=_ELEM_BLOCK,
-                WRITE_FG=bool(need_fg),
-                WRITE_MG=bool(need_mg),
-                WRITE_H=bool(need_h),
-                WRITE_M=bool(need_m),
-            )
-        return dfg, dmg, dh, dm
-
-
 @torch.compiler.disable
 def tanh_gate_combine(
-    forget_raw: torch.Tensor,
-    message_raw: torch.Tensor,
-    hidden_states: torch.Tensor,
-    message: torch.Tensor,
+    forget_raw: torch.Tensor, message_raw: torch.Tensor, hidden_states: torch.Tensor, message: torch.Tensor,
 ) -> torch.Tensor:
     """``(1 - tanh(forget_raw)) * hidden_states.float() + tanh(message_raw) * message.float()`` in fp32."""
-    return _TanhGateCombine.apply(forget_raw, message_raw, hidden_states, message)
+    shape = tuple(hidden_states.shape)
+    require_shape(forget_raw, shape, "forget_raw")
+    require_shape(message_raw, shape, "message_raw")
+    return _PackedTanhGateCombine.apply(torch.cat((forget_raw, message_raw), dim=-1), hidden_states, message)
 
 
 @triton.jit(do_not_specialize=["n_tokens"])
@@ -764,19 +491,8 @@ def _packed_tanh_gate_fwd_kernel(both_ptr, h_ptr, m_ptr, out_ptr, n_tokens, hidd
 
 @triton.jit(do_not_specialize=["n_tokens"])
 def _packed_tanh_gate_bwd_kernel(
-    dout_ptr,
-    both_ptr,
-    h_ptr,
-    m_ptr,
-    dboth_ptr,
-    dh_ptr,
-    dm_ptr,
-    n_tokens,
-    hidden: tl.constexpr,
-    BLOCK_H: tl.constexpr,
-    WRITE_BOTH: tl.constexpr,
-    WRITE_H: tl.constexpr,
-    WRITE_M: tl.constexpr,
+    dout_ptr, both_ptr, h_ptr, m_ptr, dboth_ptr, dh_ptr, dm_ptr, n_tokens, hidden: tl.constexpr, BLOCK_H: tl.constexpr,
+    WRITE_BOTH: tl.constexpr, WRITE_H: tl.constexpr, WRITE_M: tl.constexpr,
 ):
     token = tl.program_id(0).to(tl.int64)
     col_block = tl.program_id(1).to(tl.int64)
@@ -802,12 +518,7 @@ def _packed_tanh_gate_bwd_kernel(
 
 class _PackedTanhGateCombine(torch.autograd.Function):
     @staticmethod
-    def forward(
-        ctx,
-        both_raw: torch.Tensor,
-        hidden_states: torch.Tensor,
-        message: torch.Tensor,
-    ) -> torch.Tensor:
+    def forward(ctx, both_raw: torch.Tensor, hidden_states: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
         shape = tuple(hidden_states.shape)
         hidden = shape[-1]
         require_shape(both_raw, (*shape[:-1], 2 * hidden), "both_raw")
@@ -836,44 +547,24 @@ class _PackedTanhGateCombine(torch.autograd.Function):
         dm = torch.empty_like(m_c) if need_m else None
         if n_tokens > 0 and (need_both or need_h or need_m):
             _packed_tanh_gate_bwd_kernel[(n_tokens, triton.cdiv(hidden, ctx.block_h))](
-                grad_out.contiguous(),
-                both_c,
-                h_c,
-                m_c,
-                dboth if need_both else both_c,
-                dh if need_h else h_c,
-                dm if need_m else m_c,
-                n_tokens,
-                hidden,
-                BLOCK_H=ctx.block_h,
-                WRITE_BOTH=bool(need_both),
-                WRITE_H=bool(need_h),
-                WRITE_M=bool(need_m),
+                grad_out.contiguous(), both_c, h_c, m_c, dboth if need_both else both_c, dh if need_h else h_c,
+                dm if need_m else m_c, n_tokens, hidden, BLOCK_H=ctx.block_h, WRITE_BOTH=bool(need_both),
+                WRITE_H=bool(need_h), WRITE_M=bool(need_m),
             )
         return dboth, dh, dm
 
 
 @torch.compiler.disable
 def packed_tanh_gate_combine(
-    both_raw: torch.Tensor,
-    hidden_states: torch.Tensor,
-    message: torch.Tensor,
+    both_raw: torch.Tensor, hidden_states: torch.Tensor, message: torch.Tensor,
 ) -> torch.Tensor:
     """``(1 - tanh(both_raw[..., :H])) * hidden_states.float() + tanh(both_raw[..., H:]) * message.float()`` in fp32."""
     return _PackedTanhGateCombine.apply(both_raw, hidden_states, message)
 
 
 def warm_attention_residual_kernel(
-    device: torch.device,
-    block_dtype: torch.dtype,
-    partial_dtype: torch.dtype,
-    query_dtype: torch.dtype,
-    b_fin: int,
-    n_queries: int,
-    hidden: int,
-    norm_eps: float,
-    *,
-    train_query: bool,
+    device: torch.device, block_dtype: torch.dtype, partial_dtype: torch.dtype, query_dtype: torch.dtype, b_fin: int,
+    n_queries: int, hidden: int, norm_eps: float, *, train_query: bool,
 ) -> None:
     """Compile one attention-residual shape forward and backward on one token. Rank-local."""
     block = torch.zeros((1, b_fin, hidden), device=device, dtype=block_dtype, requires_grad=True)
@@ -888,23 +579,15 @@ def warm_attention_residual_kernel(
 
 
 def warm_message_gate_kernels(
-    device: torch.device,
-    hidden_dtype: torch.dtype,
-    message_dtype: torch.dtype,
-    proj_dtype: torch.dtype,
-    gate_raw_dtype: torch.dtype,
-    hidden: int,
-    eps: float,
+    device: torch.device, hidden_dtype: torch.dtype, message_dtype: torch.dtype, proj_dtype: torch.dtype,
+    gate_raw_dtype: torch.dtype, hidden: int, eps: float,
 ) -> None:
     """Compile the dual RMS-norm and tanh-gate combine forward and backward on one token. Rank-local."""
     h = torch.zeros((1, hidden), device=device, dtype=hidden_dtype, requires_grad=True)
     m = torch.zeros((1, hidden), device=device, dtype=message_dtype, requires_grad=True)
     cat_normed = dual_rms_norm_cat(h, m, eps, proj_dtype)
     torch.autograd.grad(cat_normed, (h, m), torch.ones_like(cat_normed))
-    fg = torch.zeros((1, hidden), device=device, dtype=gate_raw_dtype, requires_grad=True)
-    mg = torch.zeros((1, hidden), device=device, dtype=gate_raw_dtype, requires_grad=True)
-    combined = tanh_gate_combine(fg, mg, h, m)
-    torch.autograd.grad(combined, (fg, mg, h, m), torch.ones_like(combined))
-    both = torch.zeros((1, 2 * hidden), device=device, dtype=proj_dtype, requires_grad=True)
-    packed_combined = packed_tanh_gate_combine(both, h, m)
-    torch.autograd.grad(packed_combined, (both, h, m), torch.ones_like(packed_combined))
+    for dt in {gate_raw_dtype, proj_dtype}:
+        both = torch.zeros((1, 2 * hidden), device=device, dtype=dt, requires_grad=True)
+        packed_combined = packed_tanh_gate_combine(both, h, m)
+        torch.autograd.grad(packed_combined, (both, h, m), torch.ones_like(packed_combined))
