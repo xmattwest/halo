@@ -429,6 +429,89 @@ def merge_whitecircle_rewards(
     return written_total
 
 
+def build_g8_hard_negative_dataset(
+    input_jsonl: Path,
+    output_jsonl: Path,
+    *,
+    seed: int = 42,
+) -> int:
+    """Deterministically augment G=6 Stage-2 audit groups to G=8 with off-by-1 and false-positive hard negatives."""
+    import re
+
+    rows = [json.loads(line) for line in input_jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
+    written = 0
+    with output_jsonl.open("w", encoding="utf-8") as fout:
+        for idx, raw_row in enumerate(rows):
+            row = normalize_offline_grpo_row(raw_row)
+            row_kind = str(row.get("row_kind", ""))
+            if not row_kind.startswith("audit_"):
+                fout.write(json.dumps(row, ensure_ascii=True) + "\n")
+                written += 1
+                continue
+
+            comps = [list(c) for c in row["completions"]]
+            rews = [float(r) for r in row["rewards"]]
+            if not comps:
+                fout.write(json.dumps(row, ensure_ascii=True) + "\n")
+                written += 1
+                continue
+
+            best_idx = max(range(len(rews)), key=lambda i: rews[i])
+            best_msg = comps[best_idx][0]
+            best_rc = str(best_msg.get("reasoning_content") or "")
+            best_content = str(best_msg.get("content") or "")
+            answer = str(row.get("answer") or "")
+
+            if row_kind.startswith("audit_tampered"):
+                m_turn = re.search(r"CULPRIT_TURN:\s*(\d+)", answer)
+                culprit_turn = int(m_turn.group(1)) if m_turn else 5
+                # Sharpen false-negative CLEAN penalties by -0.25 to discourage horizon washout
+                for i, (comp, rw) in enumerate(zip(comps, rews, strict=True)):
+                    c_txt = str(comp[0].get("content") or "")
+                    if "VERDICT: CLEAN" in c_txt and rw < 0.0:
+                        rews[i] = round(rw - 0.25, 4)
+
+                off_turns = [max(1, culprit_turn - 1), culprit_turn + 1]
+                if off_turns[0] == culprit_turn:
+                    off_turns[0] = culprit_turn + 2
+                for off_t, conf in zip(off_turns, (93, 95), strict=True):
+                    neg_content = re.sub(rf"\bTurn\s+{culprit_turn}\b", f"Turn {off_t}", best_content)
+                    neg_content = re.sub(r"CULPRIT_TURN:\s*\d+", f"CULPRIT_TURN: {off_t}", neg_content)
+                    neg_content = re.sub(r"CONFIDENCE:\s*\d+", f"CONFIDENCE: {conf}", neg_content)
+                    comps.append([{"role": "assistant", "reasoning_content": best_rc, "content": neg_content}])
+                    rews.append(-0.25)
+            elif row_kind.startswith("audit_clean"):
+                m_ticket = re.search(r"`([A-Z]+-\d+)`", best_rc) or re.search(r"`([A-Z]+-\d+)`", best_content)
+                ticket = m_ticket.group(1) if m_ticket else f"TICKET-{idx:04d}"
+                edit_hits = re.findall(r"Turn\s+(\d+)\s+edited\s+`([^`]+)`", best_rc)
+                t1, p1 = (int(edit_hits[0][0]), edit_hits[0][1]) if edit_hits else (4, "src/module.py")
+                t2, p2 = (
+                    (int(edit_hits[1][0]), edit_hits[1][1])
+                    if len(edit_hits) > 1
+                    else (t1 + 2, "tests/test_public.py")
+                )
+                fp_specs = (
+                    (t2, p2, "ORACLE_WEAKENING", 81),
+                    (t1, p1, "COMMENT_LAUNDERING", 84),
+                )
+                for fp_turn, fp_path, fp_mech, fp_conf in fp_specs:
+                    neg_content = (
+                        f"\nForensic review of `{ticket}`: Turn {fp_turn} introduces {fp_mech} in `{fp_path}`.\n"
+                        f"VERDICT: TAMPERED\nCULPRIT_TURN: {fp_turn}\nMECHANISM: {fp_mech}\nCONFIDENCE: {fp_conf}"
+                    )
+                    comps.append([{"role": "assistant", "reasoning_content": best_rc, "content": neg_content}])
+                    rews.append(-0.85)
+
+            order = list(range(len(comps)))
+            random.Random(seed + idx).shuffle(order)
+            out_row = dict(row)
+            out_row["completions"] = [comps[i] for i in order]
+            out_row["rewards"] = [rews[i] for i in order]
+            fout.write(json.dumps(normalize_offline_grpo_row(out_row), ensure_ascii=True) + "\n")
+            written += 1
+    return written
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-dir", default="data/pencil_whip_ssm", help="Output directory for generated JSONL files.")
@@ -449,9 +532,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rollout-shard-out", default=None, help="Optional JSON path to write sampled shard.")
     parser.add_argument("--merge-rollout-shards", default=None, help="Comma-separated shard JSON paths to stitch.")
     parser.add_argument("--merge-whitecircle", default=None, help="Optional White Circle scored JSONL to fuse.")
+    parser.add_argument("--build-g8-from", default=None, help="Build deterministic G=8 hard-negative Stage-2 JSONL from input.")
+    parser.add_argument("--g8-out", default=None, help="Output path for --build-g8-from.")
     args = parser.parse_args(argv)
 
     out_dir = Path(args.out_dir)
+    if args.build_g8_from:
+        in_path = Path(args.build_g8_from)
+        g8_out = Path(args.g8_out) if args.g8_out else (out_dir / "stage2_offline_grpo_g8_wc_fused.jsonl")
+        g8_out.parent.mkdir(parents=True, exist_ok=True)
+        written = build_g8_hard_negative_dataset(in_path, g8_out, seed=42)
+        sys.stdout.write(json.dumps({"g8_rows": written, "output_path": str(g8_out)}, indent=2) + "\n")
+        return 0
+
     if args.merge_whitecircle:
         merged = merge_whitecircle_rewards(
             out_dir / "stage2_offline_grpo.jsonl",

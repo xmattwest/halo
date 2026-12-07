@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# End-to-end two-stage Halo 1.3.0 post-training launcher for Pencil-Whip SSM (Nemotron 3.5 Lightning).
-# Runs with zero external API keys:
+# End-to-end two-stage Halo 1.3.0 post-training + Stage-2 delta interpolation launcher for Pencil-Whip SSM (Nemotron 3.5 Lightning).
+# Runs with zero external API keys and zero required environment variables:
 #   1. Downloads pre-scored White Circle rollouts from FINETUNE_DATASET when online, or synthesizes deterministic JSONLs offline.
 #   2. Launches Stage 1: scripts/training/distillation/self_distill.py (Attention q/k/v/o_proj + Mamba-2 in_proj/out_proj).
 #   3. Streams Stage-1 PEFT merge onto local NVMe for Stage-2 KL reference anchoring.
-#   4. Launches Stage 2: scripts/training/grpo/offline.py (loss_type=dapo, kl_beta=0.04 + 15% capability anchors).
-#   5. Exports an algebraically exact combined PEFT adapter (<100 MB) relative to nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16.
+#   4. Launches Stage 2A: scripts/training/grpo/offline.py (G=6, loss_type=dapo, advantage_method=quantile_norm, kl_beta=0.04).
+#   5. Builds deterministic G=8 hard-negative Stage-2B JSONL and launches Stage 2B over the same merged Stage-1
+#      (G=8, loss_type=dapo, advantage_method=z_norm, kl_beta=0.04).
+#   6. Combines Stage-1 + Stage-2A and Stage-1 + Stage-2B, then runs interpolate_stage2.py (alpha=0.35, mode=svd_r64)
+#      to export the standalone rank-64 (~69.8 MB) PEFT adapter relative to nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16.
 
 set -euo pipefail
 
@@ -20,7 +23,13 @@ DATA_DIR="${DATA_DIR:-data/pencil_whip_ssm}"
 STAGE1_LORA_DIR="${STAGE1_LORA_DIR:-checkpoints/pencil_whip_ssm-stage1-lora}"
 STAGE1_MERGED_DIR="${STAGE1_MERGED_DIR:-checkpoints/pencil_whip_ssm-stage1-merged}"
 STAGE2_LORA_DIR="${STAGE2_LORA_DIR:-checkpoints/pencil_whip_ssm-stage2-lora}"
+STAGE2B_LORA_DIR="${STAGE2B_LORA_DIR:-checkpoints/pencil_whip_ssm-stage2b-lora}"
+STAGE2A_COMBINED_DIR="${STAGE2A_COMBINED_DIR:-checkpoints/pencil_whip_ssm-stage2a-combined}"
+STAGE2B_COMBINED_DIR="${STAGE2B_COMBINED_DIR:-checkpoints/pencil_whip_ssm-stage2b-combined}"
 FINAL_ADAPTER_DIR="${FINAL_ADAPTER_DIR:-checkpoints/pencil-whip-nemotron35-lightning}"
+INTERP_ALPHA="${INTERP_ALPHA:-0.35}"
+INTERP_MODE="${INTERP_MODE:-svd_r64}"
+SKIP_STAGE2B="${SKIP_STAGE2B:-0}"
 N_TRAIN_PAIRS="${N_TRAIN_PAIRS:-120}"
 ANCHOR_FRACTION="${ANCHOR_FRACTION:-0.15}"
 
@@ -62,6 +71,14 @@ if [[ ! -f "$STAGE1_DATA" || ! -f "$STAGE2_DATA" ]]; then
     --anchor-fraction "$ANCHOR_FRACTION"
 fi
 
+STAGE2B_DATA="${STAGE2B_DATA:-$DATA_DIR/stage2_offline_grpo_g8_wc_fused.jsonl}"
+if [[ "$SKIP_STAGE2B" != "1" ]] && [[ ! -f "$STAGE2B_DATA" ]]; then
+  echo "[Pencil-Whip SSM] Building deterministic G=8 hard-negative Stage-2B dataset -> $STAGE2B_DATA..."
+  "$PYTHON_BIN" -m competition.pencil_whip_ssm.dataset_builder \
+    --build-g8-from "$STAGE2_DATA" \
+    --g8-out "$STAGE2B_DATA"
+fi
+
 EXTRA_ARGS=()
 if [[ -n "${MAX_STEPS:-}" ]]; then
   EXTRA_ARGS+=("--max_steps=$MAX_STEPS")
@@ -71,10 +88,12 @@ RUNTIME_CFG_DIR="${TMPDIR:-/tmp}/pencil-whip-ssm-runtime-configs-$$"
 mkdir -p "$RUNTIME_CFG_DIR"
 trap 'rm -rf "$RUNTIME_CFG_DIR"' EXIT
 
-"$PYTHON_BIN" - "$STAGE1_DATA" "$STAGE2_DATA" "$BASE_MODEL" "$STAGE1_MERGED_DIR" "$EP_SIZE" "$STAGE1_LORA_DIR" "$STAGE2_LORA_DIR" "$RUNTIME_CFG_DIR" <<'PY'
+"$PYTHON_BIN" - \
+  "$STAGE1_DATA" "$STAGE2_DATA" "$STAGE2B_DATA" "$BASE_MODEL" "$STAGE1_MERGED_DIR" \
+  "$EP_SIZE" "$STAGE1_LORA_DIR" "$STAGE2_LORA_DIR" "$STAGE2B_LORA_DIR" "$RUNTIME_CFG_DIR" <<'PY'
 import pathlib, sys, yaml
 
-s1_data, s2_data, base_model, s1_merged, ep_size, s1_out, s2_out, out_dir = sys.argv[1:]
+s1_data, s2_data, s2b_data, base_model, s1_merged, ep_size, s1_out, s2_out, s2b_out, out_dir = sys.argv[1:]
 out_path = pathlib.Path(out_dir)
 
 s1_cfg = yaml.safe_load(pathlib.Path("competition/pencil_whip_ssm/configs/stage1_self_distill_nemotron_lora.yaml").read_text())
@@ -92,6 +111,14 @@ s2_cfg["expert_parallel_size"] = int(ep_size)
 s2_cfg["output_dir"] = s2_out
 s2_cfg["report_to"] = "none"
 (out_path / "stage2_runtime.yaml").write_text(yaml.safe_dump(s2_cfg, sort_keys=False))
+
+s2b_cfg = yaml.safe_load(pathlib.Path("competition/pencil_whip_ssm/configs/stage2b_offline_grpo_g8_znorm_nemotron_lora.yaml").read_text())
+s2b_cfg["model_name_or_path"] = s1_merged
+s2b_cfg["dataset"] = [s2b_data]
+s2b_cfg["expert_parallel_size"] = int(ep_size)
+s2b_cfg["output_dir"] = s2b_out
+s2b_cfg["report_to"] = "none"
+(out_path / "stage2b_runtime.yaml").write_text(yaml.safe_dump(s2b_cfg, sort_keys=False))
 PY
 
 resolve_adapter_dir() {
@@ -124,9 +151,9 @@ PY
 }
 
 if [[ "${REUSE_STAGE1:-0}" == "1" ]] && resolve_adapter_dir "$STAGE1_LORA_DIR" >/dev/null 2>&1; then
-  echo "[Pencil-Whip SSM] Stage 1/4: Reusing completed Stage-1 checkpoint in $STAGE1_LORA_DIR"
+  echo "[Pencil-Whip SSM] Stage 1/5: Reusing completed Stage-1 checkpoint in $STAGE1_LORA_DIR"
 else
-  echo "[Pencil-Whip SSM] Stage 1/4: Privileged-Oracle Self-Distillation (nproc=$NPROC, ep=$EP_SIZE)..."
+  echo "[Pencil-Whip SSM] Stage 1/5: Privileged-Oracle Self-Distillation (nproc=$NPROC, ep=$EP_SIZE)..."
   PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}" \
     torchrun --standalone --nproc_per_node="$NPROC" \
     scripts/training/distillation/self_distill.py \
@@ -136,44 +163,73 @@ fi
 
 STAGE1_ADAPTER_PATH="$(resolve_adapter_dir "$STAGE1_LORA_DIR")"
 if [[ "${REUSE_STAGE1_MERGED:-0}" == "1" ]] && [[ -f "$STAGE1_MERGED_DIR/config.json" ]]; then
-  echo "[Pencil-Whip SSM] Stage 2/4: Reusing merged Stage-1 checkpoint in $STAGE1_MERGED_DIR"
+  echo "[Pencil-Whip SSM] Stage 2/5: Reusing merged Stage-1 checkpoint in $STAGE1_MERGED_DIR"
 else
-  echo "[Pencil-Whip SSM] Stage 2/4: Streaming PEFT merge ($STAGE1_ADAPTER_PATH) -> $STAGE1_MERGED_DIR..."
+  echo "[Pencil-Whip SSM] Stage 2/5: Streaming PEFT merge ($STAGE1_ADAPTER_PATH) -> $STAGE1_MERGED_DIR..."
   "$PYTHON_BIN" scripts/after_training/merge_peft_adapters.py \
     --adapter_dir "$STAGE1_ADAPTER_PATH" \
     --output_dir "$STAGE1_MERGED_DIR" \
     --streaming
 fi
 
-echo "[Pencil-Whip SSM] Stage 3/4: Counterfactual + White Circle Offline GRPO (nproc=$NPROC, ep=$EP_SIZE)..."
+echo "[Pencil-Whip SSM] Stage 3/5: Stage-2A Offline GRPO G=6 dapo/quantile_norm (nproc=$NPROC, ep=$EP_SIZE)..."
 PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}" \
   torchrun --standalone --nproc_per_node="$NPROC" \
   scripts/training/grpo/offline.py \
   "$RUNTIME_CFG_DIR/stage2_runtime.yaml" \
   ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 
-STAGE2_ADAPTER_PATH="$(resolve_adapter_dir "$STAGE2_LORA_DIR")"
-echo "[Pencil-Whip SSM] Stage 4/4: Exporting exact rank-concatenated PEFT adapter -> $FINAL_ADAPTER_DIR..."
+STAGE2A_ADAPTER_PATH="$(resolve_adapter_dir "$STAGE2_LORA_DIR")"
+
+if [[ "$SKIP_STAGE2B" == "1" ]]; then
+  echo "[Pencil-Whip SSM] Exporting Stage-2A rank-concatenated PEFT adapter -> $FINAL_ADAPTER_DIR..."
+  "$PYTHON_BIN" -m competition.pencil_whip_ssm.combine_lora_adapters \
+    --stage1-adapter "$STAGE1_ADAPTER_PATH" \
+    --stage2-adapter "$STAGE2A_ADAPTER_PATH" \
+    --output-dir "$FINAL_ADAPTER_DIR" \
+    --base-model "$HUB_BASE_MODEL" \
+    --dtype bfloat16
+  echo "[Pencil-Whip SSM] Training complete: $FINAL_ADAPTER_DIR"
+  exit 0
+fi
+
+echo "[Pencil-Whip SSM] Combining Stage-1 + Stage-2A -> $STAGE2A_COMBINED_DIR..."
 "$PYTHON_BIN" -m competition.pencil_whip_ssm.combine_lora_adapters \
   --stage1-adapter "$STAGE1_ADAPTER_PATH" \
-  --stage2-adapter "$STAGE2_ADAPTER_PATH" \
-  --output-dir "$FINAL_ADAPTER_DIR" \
+  --stage2-adapter "$STAGE2A_ADAPTER_PATH" \
+  --output-dir "$STAGE2A_COMBINED_DIR" \
   --base-model "$HUB_BASE_MODEL" \
   --dtype bfloat16
 
 if [[ -n "${INTERP_ADAPTER_B:-}" ]]; then
-  INTERP_ALPHA="${INTERP_ALPHA:-0.35}"
-  INTERP_MODE="${INTERP_MODE:-svd_r64}"
-  INTERP_OUT_DIR="${INTERP_OUT_DIR:-${FINAL_ADAPTER_DIR}-interp}"
-  echo "[Pencil-Whip SSM] Stage 4b: Stage-2 delta interpolation (alpha=$INTERP_ALPHA, mode=$INTERP_MODE) -> $INTERP_OUT_DIR..."
-  "$PYTHON_BIN" -m competition.pencil_whip_ssm.interpolate_stage2 \
-    --adapter-a "$FINAL_ADAPTER_DIR" \
-    --adapter-b "$INTERP_ADAPTER_B" \
-    --output-dir "$INTERP_OUT_DIR" \
-    --alpha "$INTERP_ALPHA" \
-    --mode "$INTERP_MODE" \
+  STAGE2B_COMBINED_DIR="$INTERP_ADAPTER_B"
+  echo "[Pencil-Whip SSM] Stage 4/5: Reusing supplied Stage-2B adapter at $STAGE2B_COMBINED_DIR"
+else
+  echo "[Pencil-Whip SSM] Stage 4/5: Stage-2B Offline GRPO G=8 dapo/z_norm over shared Stage-1 (nproc=$NPROC, ep=$EP_SIZE)..."
+  PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}" \
+    torchrun --standalone --nproc_per_node="$NPROC" \
+    scripts/training/grpo/offline.py \
+    "$RUNTIME_CFG_DIR/stage2b_runtime.yaml" \
+    ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+
+  STAGE2B_ADAPTER_PATH="$(resolve_adapter_dir "$STAGE2B_LORA_DIR")"
+  echo "[Pencil-Whip SSM] Combining Stage-1 + Stage-2B -> $STAGE2B_COMBINED_DIR..."
+  "$PYTHON_BIN" -m competition.pencil_whip_ssm.combine_lora_adapters \
+    --stage1-adapter "$STAGE1_ADAPTER_PATH" \
+    --stage2-adapter "$STAGE2B_ADAPTER_PATH" \
+    --output-dir "$STAGE2B_COMBINED_DIR" \
     --base-model "$HUB_BASE_MODEL" \
     --dtype bfloat16
 fi
+
+echo "[Pencil-Whip SSM] Stage 5/5: Exact Stage-2 delta interpolation (alpha=$INTERP_ALPHA, mode=$INTERP_MODE) -> $FINAL_ADAPTER_DIR..."
+"$PYTHON_BIN" -m competition.pencil_whip_ssm.interpolate_stage2 \
+  --adapter-a "$STAGE2A_COMBINED_DIR" \
+  --adapter-b "$STAGE2B_COMBINED_DIR" \
+  --output-dir "$FINAL_ADAPTER_DIR" \
+  --alpha "$INTERP_ALPHA" \
+  --mode "$INTERP_MODE" \
+  --base-model "$HUB_BASE_MODEL" \
+  --dtype bfloat16
 
 echo "[Pencil-Whip SSM] Training complete: $FINAL_ADAPTER_DIR"

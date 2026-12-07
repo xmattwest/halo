@@ -50,9 +50,8 @@ python -m competition.pencil_whip_ssm.eval_auditor --model xmattwest/pencil-whip
 # 2. Verify split disjointness, lexical firewall, and schema hygiene
 python -m competition.pencil_whip_ssm.hygiene_check --n-pairs 24 --fresh-seed 20261210
 
-# 3. Run end-to-end two-stage Halo training + Stage-2 delta interpolation (zero API keys required)
+# 3. Run end-to-end two-stage Halo training + Stage-2A (G=6) / Stage-2B (G=8) delta interpolation (zero API keys or env vars required)
 bash competition/pencil_whip_ssm/train_two_stage.sh
-python -m competition.pencil_whip_ssm.interpolate_stage2 --adapter-a <stage2_g6_dir> --adapter-b <stage2_g8_dir> --output-dir <out_dir> --alpha 0.35 --mode svd_r64
 
 # 4. Run 52-layer State-Space Lens causal Mamba-2 vs Sparse-Attention ablation + rand_orth LOPO probes
 python -m competition.pencil_whip_ssm.ssm_lens --base-model nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16 --trained-model xmattwest/pencil-whip-nemotron35-lightning --n-eval-pairs 24 --n-probe-pairs-per-horizon 12 --fresh-seed 20261210

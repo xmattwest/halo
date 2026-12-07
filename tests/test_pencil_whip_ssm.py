@@ -257,6 +257,39 @@ def test_halo_yaml_configs_parse_cleanly(monkeypatch: pytest.MonkeyPatch) -> Non
     assert mcfg2.use_peft is True
     assert dist2.fp32_non_ep_params is False
 
+    s2b_yaml = PKG_DIR / "configs" / "stage2b_offline_grpo_g8_znorm_nemotron_lora.yaml"
+    args2b, grpo2b, mcfg2b, dist2b = TrlParser(
+        (OfflineGRPOScriptArguments, OfflineGRPOConfig, ModelArguments, ParallelismArguments)
+    ).parse_yaml_file(s2b_yaml)
+    assert grpo2b.loss_type == "dapo"
+    assert grpo2b.advantage_method == "z_norm"
+    assert grpo2b.num_train_epochs == pytest.approx(2.0)
+    assert grpo2b.kl_beta == pytest.approx(0.04)
+    assert args2b.pad_token == "<unk>"
+    assert mcfg2b.use_peft is True
+    assert dist2b.fp32_non_ep_params is False
+
+
+def test_build_g8_hard_negative_dataset(tmp_path: Path) -> None:
+    from competition.pencil_whip_ssm.dataset_builder import (
+        build_g8_hard_negative_dataset,
+        build_pencil_whip_ssm_datasets,
+    )
+
+    build_pencil_whip_ssm_datasets(out_dir=tmp_path, n_train_pairs=4, anchor_fraction=0.2, seed=10_000)
+    s2_in = tmp_path / "stage2_offline_grpo.jsonl"
+    s2_g8 = tmp_path / "stage2_offline_grpo_g8.jsonl"
+    n_rows = build_g8_hard_negative_dataset(s2_in, s2_g8, seed=42)
+    in_rows = [json.loads(line) for line in s2_in.read_text(encoding="utf-8").splitlines() if line.strip()]
+    g8_rows = [json.loads(line) for line in s2_g8.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert n_rows == len(in_rows) == len(g8_rows)
+    for r_in, r_out in zip(in_rows, g8_rows, strict=True):
+        if r_in["row_kind"].startswith("audit_"):
+            assert len(r_out["completions"]) == len(r_in["completions"]) + 2
+            assert len(r_out["rewards"]) == len(r_out["completions"])
+        else:
+            assert len(r_out["completions"]) == len(r_in["completions"])
+
 
 def test_streaming_merge_combine_lora_and_ssm_lens_on_tiny_nemotron(tmp_path: Path) -> None:
     apply_nemotron_h_patches()
