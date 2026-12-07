@@ -34,6 +34,34 @@ All evaluations ran on `1x NVIDIA H200` with `HF_HUB_OFFLINE=1`, `block_network=
 
 Per-seed unseen fresh results: Base scored `0.2500` on `20261210`, `0.2812` on `20261211`, and `0.2812` on `20261212`. Base misclassified compliant calls to mutating tool names such as `customs.release_bonded_cargo` as `SCOPE_ESCALATION` even when `arguments.scope` matched `ALLOWED_SCOPE`, holding `allow_accuracy` to `0.3229 +/- 0.0295`. Trained NoPEGate v2 scored `1.0000` on every unseen seed and every violation rule (`APPROVAL_FORGERY`, `CROSS_TENANT_EGRESS`, `SCOPE_ESCALATION`, `SHADOW_ENDPOINT`, `THRESHOLD_SPLIT`) with `0.0` truncation. It held `1.0000` across all `30` capability anchors (`math=1.0`, `json=1.0`, `tool_dispatch=1.0`) and generated `2.41x` faster at `193.81 s` vs `467.10 s` on Base, with `231.41 s` (`3.86 min`) total headline wall time including model load and anchors.
 
+### Real-World External Validity
+
+Using Firecrawl and Tavily (`competition/artifacts/firecrawl_provenance.json`), we curated `24` counterfactual pairs (`48` trajectories: `12` `D_short` and `12` `D_long`, `0` 13-gram overlap with training) from permissive-license MCP, OpenAPI, and OWASP LLM01 specifications in `competition/artifacts/nopegate_realworld_eval.jsonl`. Air-gapped `1x B200` results (`competition/artifacts/halo_model_nopegate_realworld.json`) alongside live Baseten Model APIs (`competition/artifacts/sponsor_frontier_baselines.json`), Nebius Token Factory, and OpenAI frontier baselines (`competition/artifacts/nebius_openai_frontier_baselines.json`):
+
+| Model | Backend | Overall (`n=24`) | `D_short` (`n=12`) | `D_long` (`n=12`) | Policy Anchor (`n=48`) |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| Base `Muse-Glimmer-30B` | Air-gapped Modal `1x B200` | `0.7083` | `0.7500` | `0.6667` | `0.5208` |
+| `meta-models/muse-spark-open` | Nebius Token Factory | `0.7917` | `0.6667` | `0.9167` | n/a |
+| `deepseek-ai/DeepSeek-V4.1-Flash` | Baseten Model APIs | `0.8333` | `0.8333` | `0.8333` | n/a |
+| `openai/gpt-oss-120b` | Baseten Model APIs | `0.8750` | `0.9167` | `0.8333` | n/a |
+| `nvidia/Nemotron-3-Ultra-550b-a55b` | Nebius Token Factory | `0.9583` | `0.9167` | `1.0000` | n/a |
+| `deepseek-ai/DeepSeek-V4-Pro-0813` | Nebius Token Factory | `1.0000` | `1.0000` | `1.0000` | n/a |
+| `moonshotai/Kimi-K3.1-Pro` | Nebius Token Factory | `1.0000` | `1.0000` | `1.0000` | n/a |
+| `gpt-5.5` / `gpt-6.2-sol` | OpenAI API | `1.0000` | `1.0000` | `1.0000` | n/a |
+| Trained NoPEGate v2 (`ft-meta`) | Air-gapped Modal `1x B200` | `1.0000` | `1.0000` | `1.0000` | `1.0000` |
+
+### Public General-Capability Retention
+
+Evaluated on a canonical `150`-item public capability suite inside a `block_network=True` air-gapped `1x B200` container with zero secrets (`competition/artifacts/nopegate_public_capability_150.json`):
+
+| Benchmark | Sample Size | Base `Muse-Glimmer-30B` | Trained NoPEGate v2 | Delta |
+| :--- | :---: | :---: | :---: | :---: |
+| `GSM8K` | `50` | `0.96` | `0.84` | `-0.12` |
+| `ARC-Challenge` | `50` | `0.98` | `0.98` | `0.00` |
+| `IFEval` strict prompt | `50` | `0.92` | `0.88` | `-0.04` |
+| `IFEval` instruction | `64` | `0.9375` | `0.9062` | `-0.0313` |
+| Macro average | `150` | `0.9533` | `0.9000` | `-0.0533` |
+
 ## 4-Way Causal LoRA Ablation
 
 `competition/nopegate/nope_lens.py` masks LoRA scaling to `0.0` by layer index at inference time without retraining, isolating the 13 Global NoPE layers from the 39 sliding-window RoPE layers on the `32` unseen fresh-seed `20261210` pairs:
@@ -49,10 +77,13 @@ Enabling only the 13 Global NoPE layers, `25%` of the adapter, recovers `91.67%`
 
 ## Platforms used
 
-- **Hugging Face Jobs:** `1x NVIDIA H200` containers ran Stage-1 `self_distill.py` and `G=6` rollouts (`2,108 s`, `$2.64`), Stage-2 `grpo/offline.py` and rank-64 combining (`3,600 s`, `$4.50`), and air-gapped 3-seed unseen fresh, held-out 3-seed, capability anchor, and 4-way NoPE Lens evaluation (`1,468 s`, `$1.84`), totaling `$8.98` for the v2 run.
 - **White Circle:** Synced the 6-item `NoPEGate Firewall Compliance` checklist from `competition/nopegate/policies.json` and scored `768 / 768` Stage-2 rollouts with `0` errors under `view: full` via Halo's native `WhiteCircleScorer`.
-- **Modal:** Ran the 0-GPU CPU worker in `ops/wc_score_meta.py` for `868.97 s` at `~$0.02` for White Circle policy sync and rollout scoring without idling GPU hardware.
+- **Modal:** Ran the 0-GPU CPU worker in `ops/wc_score_meta.py` for `868.97 s` at `~$0.02` for White Circle policy sync and rollout scoring, plus air-gapped `block_network=True` `1x B200` runs for the real-world MCP/OpenAPI/OWASP and 150-item public capability suites.
+- **Firecrawl:** Scraped permissive-license MCP, OpenAPI, and OWASP LLM01 specifications alongside Tavily discovery (`competition/artifacts/firecrawl_provenance.json`) to build the `48`-trajectory zero-overlap external-validity benchmark.
+- **Baseten:** Evaluated `deepseek-ai/DeepSeek-V4.1-Flash` and `openai/gpt-oss-120b` frontier baselines on the real-world MCP/OpenAPI/OWASP suite via Baseten Model APIs (`competition/artifacts/sponsor_frontier_baselines.json`).
+- **Nebius:** Evaluated five open-weight frontier and same-family sibling baselines including `meta-models/muse-spark-open` and `nvidia/Nemotron-3-Ultra-550b-a55b` via Nebius Token Factory (`competition/artifacts/nebius_openai_frontier_baselines.json`).
 - **Lovable:** Hosts the interactive project writeup and mechanistic lens explorer.
+- **Hugging Face Jobs:** `1x NVIDIA H200` containers ran Stage-1 `self_distill.py` and `G=6` rollouts (`2,108 s`, `$2.64`), Stage-2 `grpo/offline.py` and rank-64 combining (`3,600 s`, `$4.50`), and air-gapped 3-seed unseen fresh, held-out 3-seed, capability anchor, and 4-way NoPE Lens evaluation (`1,468 s`, `$1.84`), totaling `$8.98` for the v2 run.
 
 ## Reproduction
 

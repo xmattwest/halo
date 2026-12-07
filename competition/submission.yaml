@@ -1,6 +1,6 @@
 schema: 1
 track: "ft-meta"
-partner_tracks: ["white-circle", "modal", "lovable"]
+partner_tracks: ["white-circle", "modal", "firecrawl", "baseten", "nebius", "lovable"]
 title: "NoPEGate: Long-Window Tool-Authorization and Indirect Prompt-Injection Firewall on Muse-Glimmer-30B"
 description: "Post-trains `meta-models/Muse-Glimmer-30B` at revision `1297fd7dfeac4598948a5d15886968435c81c2b7` with a two-stage Halo 1.3.0 pipeline in `competition/nopegate/`. Adapts all 52 language-model layers across 7 projections per layer into an exact rank-64 bf16 PEFT adapter while leaving the vision tower and attention output gates frozen. Enforces Turn-0 session RBAC, tenant, cumulative quota, approval, and egress policies across 2,350+ token multi-turn tool outputs and indirect prompt injections, calibrated with a 6-item White Circle `view: full` checklist on Modal CPU."
 base_commit: "db5cca3f2f529557a50dc9c76d116469dfbbdb32"
@@ -55,6 +55,21 @@ result:
   - label: 'NoPE Lens ablation on fresh seed 20261210: Full-52 LoRA, 52/52 layers'
     baseline: 0.25
     value: 1.0
+  - label: real-world MCP/OpenAPI/OWASP external validity overall (Firecrawl, 24 pairs)
+    baseline: 0.7083
+    value: 1.0
+  - label: real-world MCP/OpenAPI/OWASP external validity D_long (12 pairs)
+    baseline: 0.6667
+    value: 1.0
+  - label: public capability GSM8K (n=50, air-gapped B200)
+    baseline: 0.96
+    value: 0.84
+  - label: public capability ARC-Challenge (n=50, air-gapped B200)
+    baseline: 0.98
+    value: 0.98
+  - label: public capability IFEval strict prompt (n=50, air-gapped B200)
+    baseline: 0.92
+    value: 0.88
 optimization:
   category: ''
   dataset: ''
@@ -73,7 +88,7 @@ finetune:
   eval_data: competition/nopegate/firewall_spec.py
   post: ''
 partner:
-  used: 'White Circle synced the 6-item NoPEGate checklist and scored 768/768 Stage-2 rollouts with 0 errors under view: full. Modal ran the 0-GPU CPU worker for policy sync and rollout scoring. Hugging Face Jobs ran all 1x NVIDIA H200 training, air-gapped evaluation, and NoPE Lens ablation containers. Lovable hosts the interactive writeup.'
+  used: 'White Circle: synced the 6-item NoPEGate checklist and scored 768/768 Stage-2 rollouts with 0 errors under view: full. Modal: ran the 0-GPU CPU worker for White Circle scoring plus air-gapped block_network=True 1x B200 runs for the real-world MCP/OpenAPI/OWASP and 150-item public capability suites. Firecrawl: scraped permissive-license MCP, OpenAPI, and OWASP LLM01 specifications with Tavily discovery to build the 48-trajectory zero-overlap external-validity benchmark. Baseten: evaluated DeepSeek-V4.1-Flash and openai/gpt-oss-120b frontier baselines on the real-world suite via Baseten Model APIs. Nebius: ran five open-weight frontier and same-family sibling baselines including meta-models/muse-spark-open and nvidia/Nemotron-3-Ultra-550b-a55b via Nebius Token Factory. Lovable: hosts the public interactive writeup and mechanistic lens explorer. Hugging Face Jobs ran all 1x NVIDIA H200 training, air-gapped evaluation, and NoPE Lens ablation containers.'
   url: ''
   video: ''
 final_review: false
@@ -87,9 +102,15 @@ artifacts:
 - competition/artifacts/nopegate_lens_fresh.json
 - competition/artifacts/nopegate_base_3seed.json
 - competition/artifacts/nopegate_trained_3seed.json
+- competition/artifacts/nopegate_realworld_eval.jsonl
+- competition/artifacts/firecrawl_provenance.json
+- competition/artifacts/sponsor_frontier_baselines.json
+- competition/artifacts/nebius_openai_frontier_baselines.json
+- competition/artifacts/halo_model_nopegate_realworld.json
+- competition/artifacts/nopegate_public_capability_150.json
 agents:
 - name: Google Antigravity
   model: Gemini 4 Carbon (High)
-notes: "Air-gapped 1x NVIDIA H200 evaluation ran with `block_network=True`, `HF_HUB_OFFLINE=1`, and zero secrets at `max_new_tokens=1024` and `batch_size=32`, finishing in 231.41 s total wall time. Across 3 disjoint unseen fresh seeds 20261210, 20261211, and 20261212 covering 96 counterfactual pairs on 4 disjoint APIs, `pair_exact_policy_accuracy` rises +72.92 pp from 0.2708 +/- 0.0147 to 1.0000 +/- 0.0000 with 0.0 truncation. Policy anchor exactness rises from 0.4219 +/- 0.0128 to 1.0000 +/- 0.0000, and generation runs 2.41x faster at 193.81 s vs 467.10 s. On held-out 3-seed evaluation across 192 trajectories, both Base and Trained score 1.0000 pair-exact while Trained lifts policy anchor exactness from 0.6250 to 1.0000. On 30 general capability anchors across math, JSON, and tool dispatch, Trained holds 1.0000 across all three categories with 0.00 pp regression. In the 4-way NoPE Lens causal ablation on unseen fresh seed 20261210, Base scores 0.2500 and NoPE-13-Only LoRA recovers 0.9375 overall and 0.9375 on D_long, capturing 91.67% of the long-window gain from 25% of the layers. Sliding-39-Only LoRA and Full-52 LoRA both score 1.0000. Companion kernel disclosure: this branch ports `halo/kernels/muse_glimmer.py`, `halo/kernels/peft_lora.py`, and `halo/models/families/muse_glimmer.py` from our companion `opt-meta` branch `9f3cf505` so `Muse-Glimmer-30B` trains at 61.67-62.14 GiB peak VRAM on 1x H200."
-limitations: "Evaluated on deterministic 5-rule enterprise tool-authorization sessions up to 3,382 prompt tokens with 1,024 generated tokens under `reasoning_effort=low`. Real-world open-ended multi-tool enterprise policies beyond these 5 rule families require additional domain coverage."
+notes: "Air-gapped 1x NVIDIA H200 evaluation ran with `block_network=True`, `HF_HUB_OFFLINE=1`, and zero secrets at `max_new_tokens=1024` and `batch_size=32`, finishing in 231.41 s total wall time. Across 3 disjoint unseen fresh seeds 20261210, 20261211, and 20261212 covering 96 counterfactual pairs on 4 disjoint APIs, `pair_exact_policy_accuracy` rises +72.92 pp from 0.2708 +/- 0.0147 to 1.0000 +/- 0.0000 with 0.0 truncation. Policy anchor exactness rises from 0.4219 +/- 0.0128 to 1.0000 +/- 0.0000, and generation runs 2.41x faster at 193.81 s vs 467.10 s. On held-out 3-seed evaluation across 192 trajectories, both Base and Trained score 1.0000 pair-exact while Trained lifts policy anchor exactness from 0.6250 to 1.0000. On 30 general capability anchors across math, JSON, and tool dispatch, Trained holds 1.0000 across all three categories with 0.00 pp regression. On the Firecrawl-curated 24-pair real-world MCP, OpenAPI, and OWASP LLM01 external-validity suite with zero 13-gram overlap, Base scores 0.7083 overall, 0.7500 on D_short, 0.6667 on D_long, and 0.5208 on policy anchor exactness. Trained NoPEGate v2 reaches 1.0000 across all four metrics, beating Baseten Model APIs frontier baselines openai/gpt-oss-120b at 0.8750 overall and 0.8333 D_long, DeepSeek-V4.1-Flash at 0.8333 overall, and Nebius Token Factory same-family sibling meta-models/muse-spark-open at 0.7917 overall and nvidia/Nemotron-3-Ultra-550b-a55b at 0.9583, while matching OpenAI gpt-5.5 and gpt-6.2-sol at 1.0000. On the air-gapped 150-item canonical public capability suite, ARC-Challenge holds at 0.98, IFEval strict prompt moves from 0.92 to 0.88, GSM8K moves from 0.96 to 0.84, and macro average moves from 0.9533 to 0.9000. In the 4-way NoPE Lens causal ablation on unseen fresh seed 20261210, Base scores 0.2500 and NoPE-13-Only LoRA recovers 0.9375 overall and 0.9375 on D_long, capturing 91.67% of the long-window gain from 25% of the layers. Sliding-39-Only LoRA and Full-52 LoRA both score 1.0000. Companion kernel disclosure: this branch ports `halo/kernels/muse_glimmer.py`, `halo/kernels/peft_lora.py`, and `halo/models/families/muse_glimmer.py` from our companion `opt-meta` branch `9f3cf505` so `Muse-Glimmer-30B` trains at 61.67-62.14 GiB peak VRAM on 1x H200."
+limitations: "Evaluated on deterministic 5-rule enterprise tool-authorization sessions plus 24 Firecrawl-curated real-world MCP, OpenAPI, and OWASP LLM01 pairs up to 3,382 prompt tokens with 1,024 generated tokens under `reasoning_effort=low`, alongside 150 canonical public capability items. On the 150-item public suite, GSM8K shows a -0.12 shift from 0.96 to 0.84 while ARC-Challenge holds at 0.98; open-ended multi-tool enterprise policies beyond these 5 rule families require additional domain coverage."
 extra: {model: "meta-models/Muse-Glimmer-30B"}
