@@ -29,7 +29,7 @@ from halo.kernels.muse_glimmer import (
     muse_supervised_linear_softcap_ce,
     uses_muse_glimmer_kernels,
 )
-from halo.kernels.peft_lora import apply_peft_lora_patches
+from halo.kernels.peft_lora import apply_peft_lora_patches, try_fused_packed_dual_peft_lora_linear
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.kernel_warmups import register_kernel_warmup
 from halo.models.upstream.upstream_guard import takes_legacy_cache_names, verify_upstream_parameters
@@ -76,8 +76,15 @@ _subsystems: dict[str, bool] = {
     "sandwich_norm": True,
     "qk_rope": True,
     "mlp_glu": True,
+    "packed_mlp": True,
     "attn_gate": True,
+    "selective_gc": True,
 }
+_SELECTIVE_GC_MAX_TOKENS = 32768
+_SELECTIVE_GC_SAFETY_GIB = 13.0
+_SELECTIVE_GC_BASE_FIXED_GIB = 2.5
+_SELECTIVE_GC_BASE_PER_1K_GIB = 1.10
+_SELECTIVE_GC_GIB_PER_LAYER_1K = 0.27
 _mlp_combines: dict[int, GluCombine | None] = {}
 
 
@@ -178,6 +185,10 @@ def _mlp_forward(upstream: Callable) -> Callable:
         ):
             combine = _resolve_mlp_combine(self)
             if combine is not None:
+                if _subsystems["packed_mlp"]:
+                    gu = try_fused_packed_dual_peft_lora_linear(x, self.gate_proj, self.up_proj, slab_owner=self)
+                    if _is_plain_cuda_tensor(gu):
+                        return self.down_proj(combine.packed(gu))  # type: ignore[arg-type]
                 gate = self.gate_proj(x)
                 up = self.up_proj(x)
                 if _is_plain_cuda_tensor(gate) and _is_plain_cuda_tensor(up) and gate.dtype == up.dtype:
@@ -581,8 +592,74 @@ def _score_head_or_fallback(
     return loss, logits, None
 
 
+def _build_selective_gc_plan(
+    backbone: nn.Module,
+    probe: torch.Tensor,
+    *,
+    total_memory_bytes: int | None = None,
+    allocated_bytes: int | None = None,
+) -> frozenset[int] | None:
+    """Select reverse-ordered checkpointed layers (global ``full_attention`` first) that fit within HBM headroom."""
+    if not (
+        uses_muse_glimmer_kernels()
+        and _subsystems["selective_gc"]
+        and backbone.training
+        and torch.is_grad_enabled()
+        and _is_plain_tensor(probe)
+        and probe.dim() >= 2
+    ):
+        return None
+    if total_memory_bytes is None:
+        if not probe.is_cuda:
+            return None
+        if torch.distributed.is_initialized() and torch.distributed.get_world_size() > 1:
+            return None
+    layers = getattr(backbone, "layers", None)
+    if layers is None or any(isinstance(m, nn.Dropout) and m.p > 0.0 for m in layers.modules()):
+        return None
+    layer_types = getattr(getattr(backbone, "config", None), "layer_types", None)
+    active: list[tuple[int, bool]] = []
+    for idx, layer in enumerate(layers):
+        if getattr(layer, "gradient_checkpointing", False) and getattr(layer, "_gradient_checkpointing_func", None) is not None:
+            if isinstance(layer_types, list | tuple) and idx < len(layer_types):
+                is_full = layer_types[idx] == "full_attention"
+            else:
+                is_full = getattr(getattr(layer, "self_attn", None), "sliding_window", 0) is None
+            active.append((idx, is_full))
+    if not active:
+        return None
+    total_tokens = int(probe.shape[0] * probe.shape[1])
+    if total_tokens <= 0 or total_tokens > _SELECTIVE_GC_MAX_TOKENS:
+        return None
+    t_k = total_tokens / 1024.0
+    tot_gib = (
+        total_memory_bytes
+        if total_memory_bytes is not None
+        else torch.cuda.get_device_properties(probe.device).total_memory
+    ) / (1024**3)
+    alloc_gib = (
+        allocated_bytes if allocated_bytes is not None else torch.cuda.memory_allocated(probe.device)
+    ) / (1024**3)
+    avail_gib = (
+        tot_gib
+        - _SELECTIVE_GC_SAFETY_GIB
+        - alloc_gib
+        - (_SELECTIVE_GC_BASE_FIXED_GIB + _SELECTIVE_GC_BASE_PER_1K_GIB * t_k)
+    )
+    per_layer_gib = _SELECTIVE_GC_GIB_PER_LAYER_1K * t_k
+    skip_count = (
+        max(0, min(len(active), int(avail_gib // per_layer_gib)))
+        if (avail_gib > 0.0 and per_layer_gib > 0.0)
+        else 0
+    )
+    if not skip_count:
+        return None
+    priority = [idx for idx, full in reversed(active) if full] + [idx for idx, full in reversed(active) if not full]
+    return frozenset(priority[:skip_count])
+
+
 def _conditional_generation_forward(upstream: Callable) -> Callable:
-    """Supervised-token softcapped CE on training / explicit ``skip_logits`` calls; stock ``upstream`` otherwise."""
+    """Supervised-token softcapped CE and VRAM-budget selective GC on training calls; stock ``upstream`` otherwise."""
 
     @takes_legacy_cache_names
     def forward(
@@ -627,20 +704,41 @@ def _conditional_generation_forward(upstream: Callable) -> Callable:
                 **kwargs,
             )
         kwargs.pop("return_dict", None)
-        outputs = self.model(
-            input_ids=input_ids,
-            pixel_values=pixel_values,
-            image_grid_thw=image_grid_thw,
-            pixel_values_videos=pixel_values_videos,
-            video_grid_thw=video_grid_thw,
-            attention_mask=attention_mask,
-            position_ids=position_ids,
-            cache=cache,
-            inputs_embeds=inputs_embeds,
-            use_cache=use_cache,
-            mm_encoder_outputs=mm_encoder_outputs,
-            **kwargs,
+        backbone = getattr(self.model, "language_model", None)
+        probe = inputs_embeds if inputs_embeds is not None else input_ids
+        skip = (
+            _build_selective_gc_plan(backbone, probe)
+            if (
+                backbone is not None
+                and probe is not None
+                and cache is None
+                and pixel_values is None
+                and pixel_values_videos is None
+                and mm_encoder_outputs is None
+            )
+            else None
         )
+        toggled = [backbone.layers[idx] for idx in sorted(skip)] if skip else []
+        for layer in toggled:
+            layer.gradient_checkpointing = False
+        try:
+            outputs = self.model(
+                input_ids=input_ids,
+                pixel_values=pixel_values,
+                image_grid_thw=image_grid_thw,
+                pixel_values_videos=pixel_values_videos,
+                video_grid_thw=video_grid_thw,
+                attention_mask=attention_mask,
+                position_ids=position_ids,
+                cache=cache,
+                inputs_embeds=inputs_embeds,
+                use_cache=use_cache,
+                mm_encoder_outputs=mm_encoder_outputs,
+                **kwargs,
+            )
+        finally:
+            for layer in toggled:
+                layer.gradient_checkpointing = True
         kept = slice_logits_to_keep(outputs.last_hidden_state, logits_to_keep)
         loss, logits, token_accuracy = _score_head_or_fallback(self, kept, labels, kwargs)
         result = modeling_muse_glimmer.MuseGlimmerCausalLMOutputWithPast(
@@ -736,6 +834,9 @@ def warm_muse_glimmer_kernels(model: nn.Module) -> None:
         up_p = torch.zeros((4, inter), device=device, dtype=dtype, requires_grad=True)
         glu_out = GluCombine.silu()(gate_p, up_p)
         torch.autograd.grad(glu_out.sum(), (gate_p, up_p))
+        gu_p = torch.zeros((4, 2 * inter), device=device, dtype=dtype, requires_grad=True)
+        glu_packed_out = GluCombine.silu().packed(gu_p)
+        torch.autograd.grad(glu_packed_out.sum(), (gu_p,))
 
     head = getattr(model, "lm_head", None)
     if (

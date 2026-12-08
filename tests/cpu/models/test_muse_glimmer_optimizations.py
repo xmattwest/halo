@@ -141,9 +141,8 @@ def test_return_logits_and_env_toggle_keep_full_logits():
 
 
 def test_subsystem_context_manager_restores_flags_and_rejects_unknown():
-    with pytest.raises(ValueError, match="Unknown Muse Glimmer subsystem"):
-        with muse_glimmer_subsystems(nonexistent=False):
-            pass
+    with pytest.raises(ValueError, match="Unknown Muse Glimmer subsystem"), muse_glimmer_subsystems(nonexistent=False):
+        pass
     before = dict(muse_glimmer_family._subsystems)
     with muse_glimmer_subsystems(head=False, qk_rope=False, sandwich_norm=False):
         assert not muse_glimmer_family._subsystems["head"]
@@ -223,6 +222,57 @@ def test_tensor_subclass_guards_reject_non_plain_tensors():
     sub_param = torch.nn.Parameter(sub)
     assert muse_glimmer_family._is_plain_param(plain_param)
     assert not muse_glimmer_family._is_plain_param(sub_param)
+
+
+def test_selective_gc_plan_prioritizes_reverse_full_attention_and_respects_guards():
+    model = _tiny_model().train()
+    model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    backbone = model.model.language_model
+    n_layers = len(backbone.layers)
+    layer_types = backbone.config.layer_types
+    full_rev = [i for i in reversed(range(n_layers)) if layer_types[i] == "full_attention"]
+    assert full_rev, "expected at least one full_attention layer in tiny Muse Glimmer"
+
+    probe = torch.zeros((1, 1024), dtype=torch.long)
+    gib = 1024**3
+    # Tight budget allowing exactly len(full_rev) un-checkpointed layers at 1k tokens (0.27 GiB/layer):
+    # avail_gib = tot - 13.0 - alloc - (2.5 + 1.10 * 1) = tot - alloc - 16.6
+    needed_gib = 16.6 + (len(full_rev) + 0.5) * muse_glimmer_family._SELECTIVE_GC_GIB_PER_LAYER_1K
+    plan = muse_glimmer_family._build_selective_gc_plan(
+        backbone,
+        probe,
+        total_memory_bytes=int((56.0 + needed_gib) * gib),
+        allocated_bytes=int(56.0 * gib),
+    )
+    assert plan == frozenset(full_rev)
+
+    # Disabling selective_gc subsystem returns None.
+    with muse_glimmer_subsystems(selective_gc=False):
+        assert (
+            muse_glimmer_family._build_selective_gc_plan(
+                backbone,
+                probe,
+                total_memory_bytes=int(140.0 * gib),
+                allocated_bytes=int(56.0 * gib),
+            )
+            is None
+        )
+
+    # Non-zero dropout inside decoder layers disables selective GC for exact RNG reproducibility.
+    drop = torch.nn.Dropout(p=0.05)
+    backbone.layers[0].add_module("_test_drop", drop)
+    try:
+        assert (
+            muse_glimmer_family._build_selective_gc_plan(
+                backbone,
+                probe,
+                total_memory_bytes=int(140.0 * gib),
+                allocated_bytes=int(56.0 * gib),
+            )
+            is None
+        )
+    finally:
+        delattr(backbone.layers[0], "_test_drop")
 
 
 if __name__ == "__main__":

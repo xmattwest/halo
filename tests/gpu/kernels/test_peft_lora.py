@@ -11,7 +11,11 @@ from peft import LoraConfig, get_peft_model
 from torch.utils.checkpoint import checkpoint
 
 from halo.env import env_pinned
-from halo.kernels.peft_lora import apply_peft_lora_patches, fused_peft_lora_linear
+from halo.kernels.peft_lora import (
+    apply_peft_lora_patches,
+    fused_peft_lora_linear,
+    try_fused_packed_dual_peft_lora_linear,
+)
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.numerics import max_abs_rel_err
 
@@ -128,6 +132,58 @@ def _check_peft_patched_with_non_reentrant_gc(dropout_p: float) -> None:
             assert max_abs_rel_err(p.grad, ref_params[name].grad) < 1.5e-2, name
 
 
+class _DualProjOwner(nn.Module):
+    def __init__(self, d_in: int = 512, d_out: int = 1024):
+        super().__init__()
+        self.gate_proj = nn.Linear(d_in, d_out, bias=False)
+        self.up_proj = nn.Linear(d_in, d_out, bias=False)
+
+
+def _check_packed_dual_lora_parity(dtype: torch.dtype) -> None:
+    apply_peft_lora_patches()
+    torch.manual_seed(77)
+    owner_base = _DualProjOwner(512, 1024).to(device="cuda", dtype=dtype)
+    cfg = LoraConfig(r=32, lora_alpha=64, lora_dropout=0.0, target_modules=["gate_proj", "up_proj"])
+    peft_packed = get_peft_model(copy.deepcopy(owner_base), cfg).train()
+    gen = torch.Generator(device="cuda").manual_seed(515)
+    with torch.no_grad():
+        for name, p in peft_packed.named_parameters():
+            if p.requires_grad:
+                p.data = p.data.to(dtype)
+                if "lora_B" in name:
+                    p.copy_(torch.randn(p.shape, generator=gen, device="cuda", dtype=dtype) * 0.03)
+    peft_ref = copy.deepcopy(peft_packed).train()
+    mod_packed = peft_packed.base_model.model
+    mod_ref = peft_ref.base_model.model
+
+    x0 = torch.randn((2, 96, 512), generator=gen, device="cuda", dtype=dtype)
+    d_gu = torch.randn((2, 96, 2048), generator=gen, device="cuda", dtype=dtype)
+
+    x_ref = x0.clone().requires_grad_(True)
+    gu_ref = torch.cat((mod_ref.gate_proj(x_ref), mod_ref.up_proj(x_ref)), dim=-1)
+    gu_ref.backward(d_gu)
+
+    x_p = x0.clone().requires_grad_(True)
+    gu_p = try_fused_packed_dual_peft_lora_linear(x_p, mod_packed.gate_proj, mod_packed.up_proj, slab_owner=mod_packed)
+    assert gu_p is not None
+    slab = mod_packed._packed_dual_lora_base_slab
+    assert mod_packed.gate_proj.base_layer.weight.data_ptr() == slab.data_ptr()
+    assert (
+        mod_packed.up_proj.base_layer.weight.data_ptr()
+        == slab.data_ptr() + 1024 * 512 * slab.element_size()
+    )
+    gu_p.backward(d_gu)
+
+    tol = 1.5e-2 if dtype == torch.bfloat16 else 5e-3
+    assert max_abs_rel_err(gu_p, gu_ref) < tol
+    assert max_abs_rel_err(x_p.grad, x_ref.grad) < tol
+    ref_params = dict(peft_ref.named_parameters())
+    for name, p in peft_packed.named_parameters():
+        if p.requires_grad:
+            assert p.grad is not None and ref_params[name].grad is not None
+            assert max_abs_rel_err(p.grad, ref_params[name].grad) < tol, name
+
+
 @gpu_test_main(exact_world_size=1, prefix="peft_lora")
 def run(ctx):
     torch.cuda.set_device(ctx.device)
@@ -150,6 +206,12 @@ def run(ctx):
             checks,
             f"peft_non_reentrant_gc[p={drop_p}]",
             lambda dp=drop_p: _check_peft_patched_with_non_reentrant_gc(dp),
+        )
+    for dtype in (torch.bfloat16, torch.float16):
+        record_check(
+            checks,
+            f"packed_dual_lora[{dtype}]",
+            lambda dt=dtype: _check_packed_dual_lora_parity(dt),
         )
     return {"checks": checks}
 
