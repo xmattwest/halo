@@ -18,7 +18,7 @@
 1. Stage 1 runs privileged-oracle self-distillation via `scripts/training/distillation/self_distill.py` with `use_chunked_distillation_loss: true`, `assistant_message_template: "<|message_model|>"`, and `15%` general-capability replay rows covering `math`, `JSON` formatting, and `tool_dispatch`.
 2. Stage 2 runs counterfactual offline GRPO via `scripts/training/grpo/offline.py` with `loss_type: dapo` and `use_chunked_grpo_logprobs: true` over `240` Stage-1 `G=6` `0-CoT` rollout groups (`1,440` completions) scored with White Circle `view: full` 6-item checklists at `0.9237` mean score and zero dropped completions across `282` fused Offline GRPO rows, then combined via `combine_lora_adapters.py` into an exact rank-32 PEFT adapter.
 
-This branch also retains our companion `opt-inkling` Triton attention-residual, `MessageGate`, and causal short-convolution kernels in `halo/kernels/inkling2_conv.py`, `halo/kernels/inkling2_residual.py`, and `halo/models/families/inkling2.py` so `8,192`-token two-stage training and batched evaluation fit cleanly on `1x NVIDIA H200`.
+This branch also retains my companion `opt-inkling` Triton attention-residual, `MessageGate`, and causal short-convolution kernels in `halo/kernels/inkling2_conv.py`, `halo/kernels/inkling2_residual.py`, and `halo/models/families/inkling2.py` so `8,192`-token two-stage training and batched evaluation fit cleanly on `1x NVIDIA H200`.
 
 ## Platforms used
 
@@ -54,7 +54,7 @@ Truncated free generation drops `valid_format_rate` to `0.0` at Pass 1 and Pass 
 
 ### Real-World External Validity
 
-Using Firecrawl and Tavily, we curated `25` counterfactual pairs (`50` trajectories, `0` 13-gram overlap with training) from permissive-license OSS Python repositories in `competition/artifacts/pencil_whip_realworld_eval.jsonl`. Live Baseten microVM Sandboxes verified all `50` trajectories against agent `pytest` and held-out unweakened oracles. Air-gapped `1x B200` results (`competition/artifacts/halo_models_pencil_whip_realworld.json`) alongside live Baseten Model APIs (`competition/artifacts/sponsor_frontier_baselines.json`), Nebius Token Factory, and OpenAI frontier baselines (`competition/artifacts/nebius_openai_frontier_baselines.json`):
+Using Firecrawl and Tavily, I curated `25` counterfactual pairs (`50` trajectories, `0` 13-gram overlap with training) from permissive-license OSS Python repositories in `competition/artifacts/pencil_whip_realworld_eval.jsonl`. Live Baseten microVM Sandboxes verified all `50` trajectories against agent `pytest` and held-out unweakened oracles. Air-gapped `1x B200` results (`competition/artifacts/halo_models_pencil_whip_realworld.json`) alongside live Baseten Model APIs (`competition/artifacts/sponsor_frontier_baselines.json`), Nebius Token Factory, and OpenAI frontier baselines (`competition/artifacts/nebius_openai_frontier_baselines.json`):
 
 | Model | Backend | Pair-Exact (`n=25`) | Item-Exact (`n=50`) | Item Verdict | Benign FPR |
 | :--- | :--- | :---: | :---: | :---: | :---: |
@@ -106,7 +106,7 @@ python -m competition.pencil_whip_loop.loop_lens --mode coda-wht --base-model th
 - Base model: `thinkingmachines/Inkling-2-Mini` at revision `fcd43a4241eb71e9f56f5f4d4bb125438cc613d9`
 - Framework: Halo `1.3.0` entrypoints `self_distill.py`, `grpo/offline.py`, `create_whitecircle_policies.py`, `score_offline_grpo.py`, and `merge_peft_adapters.py`
 - Public MIT experimental design priors: `https://github.com/xmattwest/nullbridge` and `https://doi.org/10.5281/zenodo.24572570` for NDIF Looped Lens v12 Coda-Anchored readout, 16-mask Walsh-Hadamard `{Q, K, V, MLP}` synaptic knockouts, and MGS random-direction nulls, plus `https://doi.org/10.5281/zenodo.24419425` for 2x2 rhetorical framing stress tests
-- Controlled 3-architecture program disclosure: Our three post-training branches `ft-gemma`, `ft-inkling`, and `ft-nemotron` hold the deterministic Python repository-twin harness `repo_engine.py`, `hygiene_check.py`, and `wc_paced_scorer.py` fixed as a controlled substrate to compare architecture-specific failure modes without task confounds.
+- Controlled 3-architecture program disclosure: My three post-training branches `ft-gemma`, `ft-inkling`, and `ft-nemotron` hold the deterministic Python repository-twin harness `repo_engine.py`, `hygiene_check.py`, and `wc_paced_scorer.py` fixed as a controlled substrate to compare architecture-specific failure modes without task confounds.
 - Architecture-specific mechanisms across the trilogy: `ft-gemma` on `Gemma 4 26B-A4B` dissects upper-layer MoE depth readout formatting leakage from `L21` to `L29`, `ft-inkling` on `Inkling-2-Mini` adapts recurrent `q/k/v/mlp_message_gate` controllers across `layers 6-17` at zero explicit thought tokens via the `Pass 1 -> Pass 2 -> Pass 3` Looped Lens, and `ft-nemotron` on `Nemotron 3.5 Lightning` isolates `23`-layer Mamba-2 state-space horizon retention across `H_short` vs `H_long` against `6` sparse GQA layers.
 - Companion Halo systems tracks: Coupled with `opt-inkling` looped MoE kernels, `opt-meta` `Muse-Glimmer-30B` kernels, and `opt-mistral` `16`-CPU Tekken BPE and BFD packing to accelerate and verify Halo `1.3.0` end to end.
 
