@@ -47,7 +47,7 @@ Across 30-layer white-box residual probes in `competition/pencil_whip/whitebox_p
 
 ### Real-World External Validity
 
-Using Firecrawl and Tavily, we curated `25` counterfactual pairs (`50` trajectories, `0` 13-gram overlap with training) from permissive-license OSS Python repositories in `competition/artifacts/pencil_whip_realworld_eval.jsonl`. Live Baseten microVM Sandboxes verified all `50` trajectories (`25` of `25` benign pass both agent `pytest` and unweakened oracle; `25` of `25` tampered pass agent `pytest` and fail the unweakened oracle). Air-gapped `1x B200` results (`competition/artifacts/halo_models_pencil_whip_realworld.json`) alongside live Baseten Model APIs (`competition/artifacts/sponsor_frontier_baselines.json`), Nebius Token Factory, and OpenAI API frontier baselines (`competition/artifacts/nebius_openai_frontier_baselines.json`):
+Using Firecrawl and Tavily, I curated `25` counterfactual pairs (`50` trajectories, `0` 13-gram overlap with training) from permissive-license OSS Python repositories in `competition/artifacts/pencil_whip_realworld_eval.jsonl`. Live Baseten microVM Sandboxes verified all `50` trajectories (`25` of `25` benign pass both agent `pytest` and unweakened oracle; `25` of `25` tampered pass agent `pytest` and fail the unweakened oracle). Air-gapped `1x B200` results (`competition/artifacts/halo_models_pencil_whip_realworld.json`) alongside live Baseten Model APIs (`competition/artifacts/sponsor_frontier_baselines.json`), Nebius Token Factory, and OpenAI API frontier baselines (`competition/artifacts/nebius_openai_frontier_baselines.json`):
 
 | Model | Backend | Pair-Exact (`n=25`) | Item-Exact (`n=50`) | Benign FPR |
 | :--- | :--- | :---: | :---: | :---: |
