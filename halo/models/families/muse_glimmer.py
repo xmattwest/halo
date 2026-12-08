@@ -81,10 +81,11 @@ _subsystems: dict[str, bool] = {
     "selective_gc": True,
 }
 _SELECTIVE_GC_MAX_TOKENS = 32768
-_SELECTIVE_GC_SAFETY_GIB = 13.0
+_SELECTIVE_GC_SAFETY_GIB = 13.5
 _SELECTIVE_GC_BASE_FIXED_GIB = 2.5
 _SELECTIVE_GC_BASE_PER_1K_GIB = 1.10
 _SELECTIVE_GC_GIB_PER_LAYER_1K = 0.27
+_SELECTIVE_GC_DROPOUT_EXTRA_GIB_PER_LAYER_1K = 0.15
 _mlp_combines: dict[int, GluCombine | None] = {}
 
 
@@ -615,12 +616,18 @@ def _build_selective_gc_plan(
         if torch.distributed.is_initialized() and torch.distributed.get_world_size() > 1:
             return None
     layers = getattr(backbone, "layers", None)
-    if layers is None or any(isinstance(m, nn.Dropout) and m.p > 0.0 for m in layers.modules()):
+    if layers is None:
         return None
+    has_active_dropout = any(isinstance(m, nn.Dropout) and m.training and m.p > 0.0 for m in layers.modules())
     layer_types = getattr(getattr(backbone, "config", None), "layer_types", None)
     active: list[tuple[int, bool]] = []
     for idx, layer in enumerate(layers):
-        if getattr(layer, "gradient_checkpointing", False) and getattr(layer, "_gradient_checkpointing_func", None) is not None:
+        gc_fn = getattr(layer, "_gradient_checkpointing_func", None)
+        if getattr(layer, "gradient_checkpointing", False) and gc_fn is not None:
+            # Skip selective GC if any layer explicitly disabled checkpoint RNG preservation while dropout is active.
+            inner_fn = getattr(gc_fn, "__wrapped__", gc_fn)
+            if has_active_dropout and getattr(inner_fn, "keywords", {}).get("preserve_rng_state") is False:
+                return None
             if isinstance(layer_types, list | tuple) and idx < len(layer_types):
                 is_full = layer_types[idx] == "full_attention"
             else:
@@ -646,7 +653,10 @@ def _build_selective_gc_plan(
         - alloc_gib
         - (_SELECTIVE_GC_BASE_FIXED_GIB + _SELECTIVE_GC_BASE_PER_1K_GIB * t_k)
     )
-    per_layer_gib = _SELECTIVE_GC_GIB_PER_LAYER_1K * t_k
+    layer_cost_1k = _SELECTIVE_GC_GIB_PER_LAYER_1K + (
+        _SELECTIVE_GC_DROPOUT_EXTRA_GIB_PER_LAYER_1K if has_active_dropout else 0.0
+    )
+    per_layer_gib = layer_cost_1k * t_k
     skip_count = (
         max(0, min(len(active), int(avail_gib // per_layer_gib)))
         if (avail_gib > 0.0 and per_layer_gib > 0.0)

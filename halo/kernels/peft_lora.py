@@ -191,7 +191,7 @@ def fused_peft_lora_linear(
 
 
 class _FusedPackedDualPeftLoraLinearFn(torch.autograd.Function):
-    """Fused dual ``[proj_g(x) | proj_u(x)]`` over a shared ``[2*M, H]`` frozen base slab and two nodrop LoRA pairs."""
+    """Fused dual ``[proj_g(x) | proj_u(x)]`` over a shared ``[2*M, H]`` frozen base slab and two PEFT LoRA pairs."""
 
     @staticmethod
     def forward(
@@ -204,6 +204,10 @@ class _FusedPackedDualPeftLoraLinearFn(torch.autograd.Function):
         w_bu: torch.Tensor,
         scale_g: float,
         scale_u: float,
+        drop_pg: float,
+        drop_train_g: bool,
+        drop_pu: float,
+        drop_train_u: bool,
     ) -> torch.Tensor:
         orig_shape = x.shape
         in_features = orig_shape[-1]
@@ -213,30 +217,59 @@ class _FusedPackedDualPeftLoraLinearFn(torch.autograd.Function):
         r_u = w_au.shape[0]
         x_2d = x.contiguous().view(-1, in_features) if x.stride(-1) != 1 else x.reshape(-1, in_features)
         n_rows = x_2d.shape[0]
+        use_dg = drop_train_g and drop_pg > 0.0
+        use_du = drop_train_u and drop_pu > 0.0
 
         with torch.amp.autocast("cuda", enabled=False):
             gu_2d = F.linear(x_2d, gu_slab)
-            w_a_cat = torch.cat((w_ag, w_au), dim=0)
-            h_gu = F.linear(x_2d, w_a_cat)
-            gu_2d[:, :m].addmm_(h_gu[:, :r_g], w_bg.t(), beta=1.0, alpha=scale_g)
-            gu_2d[:, m:].addmm_(h_gu[:, r_g:], w_bu.t(), beta=1.0, alpha=scale_u)
+            if not use_dg and not use_du:
+                w_a_cat = torch.cat((w_ag, w_au), dim=0)
+                h_gu = F.linear(x_2d, w_a_cat)
+                h_g = h_gu[:, :r_g]
+                h_u = h_gu[:, r_g:]
+                x_dg_2d = x_du_2d = x_2d
+                mask_g = mask_u = x_2d
+            else:
+                if use_dg:
+                    x_dg, mask_g = torch.ops.aten.native_dropout(x, drop_pg, True)
+                    x_dg_2d = x_dg.view(n_rows, in_features)
+                else:
+                    x_dg_2d = x_2d
+                    mask_g = x_2d
+                h_g = F.linear(x_dg_2d, w_ag)
+                if use_du:
+                    x_du, mask_u = torch.ops.aten.native_dropout(x, drop_pu, True)
+                    x_du_2d = x_du.view(n_rows, in_features)
+                else:
+                    x_du_2d = x_2d
+                    mask_u = x_2d
+                h_u = F.linear(x_du_2d, w_au)
+            gu_2d[:, :m].addmm_(h_g, w_bg.t(), beta=1.0, alpha=scale_g)
+            gu_2d[:, m:].addmm_(h_u, w_bu.t(), beta=1.0, alpha=scale_u)
 
         if any(ctx.needs_input_grad[:6]):
-            ctx.save_for_backward(x_2d, h_gu, gu_slab, w_ag, w_bg, w_au, w_bu)
+            ctx.save_for_backward(x_dg_2d, x_du_2d, h_g, h_u, mask_g, mask_u, gu_slab, w_ag, w_bg, w_au, w_bu)
         ctx.orig_shape = orig_shape
         ctx.dims = (n_rows, in_features, m, r_g, r_u)
         ctx.scales = (float(scale_g), float(scale_u))
+        ctx.drops = (
+            use_dg,
+            1.0 / (1.0 - drop_pg) if use_dg else 1.0,
+            use_du,
+            1.0 / (1.0 - drop_pu) if use_du else 1.0,
+        )
         return gu_2d.view(*orig_shape[:-1], two_m)
 
     @staticmethod
     def backward(ctx, grad_gu: torch.Tensor):
         need_dx, _, need_dw_ag, need_dw_bg, need_dw_au, need_dw_bu = ctx.needs_input_grad[:6]
         if not (need_dx or need_dw_ag or need_dw_bg or need_dw_au or need_dw_bu):
-            return None, None, None, None, None, None, None, None
+            return (None,) * 12
 
-        x_2d, h_gu, gu_slab, w_ag, w_bg, w_au, w_bu = ctx.saved_tensors
+        x_dg_2d, x_du_2d, h_g, h_u, mask_g, mask_u, gu_slab, w_ag, w_bg, w_au, w_bu = ctx.saved_tensors
         n_rows, in_features, m, r_g, r_u = ctx.dims
         scale_g, scale_u = ctx.scales
+        use_dg, inv_keep_g, use_du, inv_keep_u = ctx.drops
         g_gu = (
             grad_gu.contiguous().view(n_rows, 2 * m)
             if grad_gu.stride(-1) != 1
@@ -249,53 +282,54 @@ class _FusedPackedDualPeftLoraLinearFn(torch.autograd.Function):
             dw_bg = None
             if need_dw_bg:
                 dw_bg = torch.empty((m, r_g), device=g_gu.device, dtype=g_gu.dtype)
-                dw_bg.addmm_(g_g.t(), h_gu[:, :r_g], beta=0.0, alpha=scale_g)
+                dw_bg.addmm_(g_g.t(), h_g, beta=0.0, alpha=scale_g)
 
             dw_bu = None
             if need_dw_bu:
                 dw_bu = torch.empty((m, r_u), device=g_gu.device, dtype=g_gu.dtype)
-                dw_bu.addmm_(g_u.t(), h_gu[:, r_g:], beta=0.0, alpha=scale_u)
+                dw_bu.addmm_(g_u.t(), h_u, beta=0.0, alpha=scale_u)
 
             need_dhg = need_dx or need_dw_ag
             need_dhu = need_dx or need_dw_au
-            d_h_gu = None
             d_hg = None
             d_hu = None
-            if need_dhg and need_dhu:
-                d_h_gu = torch.empty((n_rows, r_g + r_u), device=g_gu.device, dtype=g_gu.dtype)
-                d_hg = d_h_gu[:, :r_g]
-                d_hu = d_h_gu[:, r_g:]
-                d_hg.addmm_(g_g, w_bg, beta=0.0, alpha=scale_g)
-                d_hu.addmm_(g_u, w_bu, beta=0.0, alpha=scale_u)
-            elif need_dhg:
+            if need_dhg:
                 d_hg = torch.empty((n_rows, r_g), device=g_gu.device, dtype=g_gu.dtype)
                 d_hg.addmm_(g_g, w_bg, beta=0.0, alpha=scale_g)
-            elif need_dhu:
+            if need_dhu:
                 d_hu = torch.empty((n_rows, r_u), device=g_gu.device, dtype=g_gu.dtype)
                 d_hu.addmm_(g_u, w_bu, beta=0.0, alpha=scale_u)
 
-            dw_ag = torch.matmul(d_hg.t(), x_2d) if (need_dw_ag and d_hg is not None) else None
-            dw_au = torch.matmul(d_hu.t(), x_2d) if (need_dw_au and d_hu is not None) else None
+            dw_ag = torch.matmul(d_hg.t(), x_dg_2d) if (need_dw_ag and d_hg is not None) else None
+            dw_au = torch.matmul(d_hu.t(), x_du_2d) if (need_dw_au and d_hu is not None) else None
 
             dx = None
             if need_dx:
                 dx_2d = torch.matmul(g_gu, gu_slab)
-                if d_h_gu is not None:
-                    w_a_cat = torch.cat((w_ag, w_au), dim=0)
-                    dx_2d.addmm_(d_h_gu, w_a_cat, beta=1.0, alpha=1.0)
-                else:
-                    if d_hg is not None:
+                if d_hg is not None:
+                    if use_dg:
+                        d_xg = torch.ops.aten.native_dropout_backward(
+                            torch.matmul(d_hg, w_ag).view(ctx.orig_shape), mask_g, inv_keep_g
+                        )
+                        dx_2d.add_(d_xg.view(n_rows, in_features))
+                    else:
                         dx_2d.addmm_(d_hg, w_ag, beta=1.0, alpha=1.0)
-                    if d_hu is not None:
+                if d_hu is not None:
+                    if use_du:
+                        d_xu = torch.ops.aten.native_dropout_backward(
+                            torch.matmul(d_hu, w_au).view(ctx.orig_shape), mask_u, inv_keep_u
+                        )
+                        dx_2d.add_(d_xu.view(n_rows, in_features))
+                    else:
                         dx_2d.addmm_(d_hu, w_au, beta=1.0, alpha=1.0)
                 dx = dx_2d.view(ctx.orig_shape)
 
-        return dx, None, dw_ag, dw_bg, dw_au, dw_bu, None, None
+        return dx, None, dw_ag, dw_bg, dw_au, dw_bu, None, None, None, None, None, None
 
 
-def _extract_frozen_nodrop_lora(
-    mod: object, dev: torch.device, dt: torch.dtype
-) -> tuple[nn.Parameter, nn.Parameter, nn.Parameter, float] | None:
+def _extract_frozen_lora(
+    mod: object, dev: torch.device, dt: torch.dtype, x_contiguous: bool
+) -> tuple[nn.Parameter, nn.Parameter, nn.Parameter, float, float, bool] | None:
     if (
         type(mod) is not peft_lora_layer.Linear
         or not _has_no_hooks(mod)
@@ -332,7 +366,8 @@ def _extract_frozen_nodrop_lora(
     ):
         return None
     drop_p = float(drop_mod.p) if type(drop_mod) is nn.Dropout else 0.0
-    if bool(drop_mod.training) and drop_p > 0.0:
+    drop_train = bool(drop_mod.training) and drop_p > 0.0
+    if drop_train and not x_contiguous:
         return None
     w_base, w_a, w_b = base.weight, mod_a.weight, mod_b.weight
     if (
@@ -343,7 +378,7 @@ def _extract_frozen_nodrop_lora(
         or not _is_plain_param(w_b, dev, dt)
     ):
         return None
-    return w_base, w_a, w_b, float(mod.scaling[adapter])
+    return w_base, w_a, w_b, float(mod.scaling[adapter]), drop_p, drop_train
 
 
 def _resolve_packed_dual_base_slab(owner: nn.Module, w_g: nn.Parameter, w_u: nn.Parameter) -> torch.Tensor | None:
@@ -393,18 +428,21 @@ def try_fused_packed_dual_peft_lora_linear(
     ):
         return None
     dev, dt = x.device, x.dtype
-    pair_g = _extract_frozen_nodrop_lora(proj_g, dev, dt)
+    x_contig = x.is_contiguous()
+    pair_g = _extract_frozen_lora(proj_g, dev, dt, x_contig)
     if pair_g is None:
         return None
-    pair_u = _extract_frozen_nodrop_lora(proj_u, dev, dt)
+    pair_u = _extract_frozen_lora(proj_u, dev, dt, x_contig)
     if pair_u is None:
         return None
-    w_bg_base, w_ag, w_bg, scale_g = pair_g
-    w_bu_base, w_au, w_bu, scale_u = pair_u
+    w_bg_base, w_ag, w_bg, scale_g, drop_pg, drop_tg = pair_g
+    w_bu_base, w_au, w_bu, scale_u, drop_pu, drop_tu = pair_u
     slab = _resolve_packed_dual_base_slab(slab_owner, w_bg_base, w_bu_base)
     if slab is None:
         return None
-    return _FusedPackedDualPeftLoraLinearFn.apply(x, slab, w_ag, w_bg, w_au, w_bu, scale_g, scale_u)
+    return _FusedPackedDualPeftLoraLinearFn.apply(
+        x, slab, w_ag, w_bg, w_au, w_bu, scale_g, scale_u, drop_pg, drop_tg, drop_pu, drop_tu
+    )
 
 
 def _peft_linear_forward(upstream: Callable) -> Callable:

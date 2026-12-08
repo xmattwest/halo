@@ -139,11 +139,11 @@ class _DualProjOwner(nn.Module):
         self.up_proj = nn.Linear(d_in, d_out, bias=False)
 
 
-def _check_packed_dual_lora_parity(dtype: torch.dtype) -> None:
+def _check_packed_dual_lora_parity(dtype: torch.dtype, dropout_p: float = 0.0) -> None:
     apply_peft_lora_patches()
     torch.manual_seed(77)
     owner_base = _DualProjOwner(512, 1024).to(device="cuda", dtype=dtype)
-    cfg = LoraConfig(r=32, lora_alpha=64, lora_dropout=0.0, target_modules=["gate_proj", "up_proj"])
+    cfg = LoraConfig(r=32, lora_alpha=64, lora_dropout=dropout_p, target_modules=["gate_proj", "up_proj"])
     peft_packed = get_peft_model(copy.deepcopy(owner_base), cfg).train()
     gen = torch.Generator(device="cuda").manual_seed(515)
     with torch.no_grad():
@@ -160,11 +160,16 @@ def _check_packed_dual_lora_parity(dtype: torch.dtype) -> None:
     d_gu = torch.randn((2, 96, 2048), generator=gen, device="cuda", dtype=dtype)
 
     x_ref = x0.clone().requires_grad_(True)
+    torch.cuda.manual_seed(9191)
     gu_ref = torch.cat((mod_ref.gate_proj(x_ref), mod_ref.up_proj(x_ref)), dim=-1)
+    rng_ref = torch.cuda.get_rng_state()
     gu_ref.backward(d_gu)
 
     x_p = x0.clone().requires_grad_(True)
+    torch.cuda.manual_seed(9191)
     gu_p = try_fused_packed_dual_peft_lora_linear(x_p, mod_packed.gate_proj, mod_packed.up_proj, slab_owner=mod_packed)
+    rng_p = torch.cuda.get_rng_state()
+    assert torch.equal(rng_p, rng_ref), "Packed dual LoRA Philox RNG state diverged!"
     assert gu_p is not None
     slab = mod_packed._packed_dual_lora_base_slab
     assert mod_packed.gate_proj.base_layer.weight.data_ptr() == slab.data_ptr()
@@ -208,11 +213,12 @@ def run(ctx):
             lambda dp=drop_p: _check_peft_patched_with_non_reentrant_gc(dp),
         )
     for dtype in (torch.bfloat16, torch.float16):
-        record_check(
-            checks,
-            f"packed_dual_lora[{dtype}]",
-            lambda dt=dtype: _check_packed_dual_lora_parity(dt),
-        )
+        for drop_p in (0.0, 0.05):
+            record_check(
+                checks,
+                f"packed_dual_lora[{dtype}-p={drop_p}]",
+                lambda dt=dtype, dp=drop_p: _check_packed_dual_lora_parity(dt, dp),
+            )
     return {"checks": checks}
 
 

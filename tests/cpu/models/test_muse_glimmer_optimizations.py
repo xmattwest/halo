@@ -236,8 +236,8 @@ def test_selective_gc_plan_prioritizes_reverse_full_attention_and_respects_guard
     probe = torch.zeros((1, 1024), dtype=torch.long)
     gib = 1024**3
     # Tight budget allowing exactly len(full_rev) un-checkpointed layers at 1k tokens (0.27 GiB/layer):
-    # avail_gib = tot - 13.0 - alloc - (2.5 + 1.10 * 1) = tot - alloc - 16.6
-    needed_gib = 16.6 + (len(full_rev) + 0.5) * muse_glimmer_family._SELECTIVE_GC_GIB_PER_LAYER_1K
+    # avail_gib = tot - 13.5 - alloc - (2.5 + 1.10 * 1) = tot - alloc - 17.1
+    needed_gib = 17.1 + (len(full_rev) + 0.5) * muse_glimmer_family._SELECTIVE_GC_GIB_PER_LAYER_1K
     plan = muse_glimmer_family._build_selective_gc_plan(
         backbone,
         probe,
@@ -258,10 +258,20 @@ def test_selective_gc_plan_prioritizes_reverse_full_attention_and_respects_guard
             is None
         )
 
-    # Non-zero dropout inside decoder layers disables selective GC for exact RNG reproducibility.
+    # Active dropout budgets extra saved-mask VRAM and refuses preserve_rng_state=False checkpointing.
     drop = torch.nn.Dropout(p=0.05)
     backbone.layers[0].add_module("_test_drop", drop)
     try:
+        plan_drop = muse_glimmer_family._build_selective_gc_plan(
+            backbone,
+            probe,
+            total_memory_bytes=int((56.0 + needed_gib) * gib),
+            allocated_bytes=int(56.0 * gib),
+        )
+        assert plan_drop is None or len(plan_drop) < len(full_rev)
+        model.gradient_checkpointing_enable(
+            gradient_checkpointing_kwargs={"use_reentrant": False, "preserve_rng_state": False}
+        )
         assert (
             muse_glimmer_family._build_selective_gc_plan(
                 backbone,
