@@ -235,9 +235,9 @@ def test_selective_gc_plan_prioritizes_reverse_full_attention_and_respects_guard
 
     probe = torch.zeros((1, 1024), dtype=torch.long)
     gib = 1024**3
-    # Tight budget allowing exactly len(full_rev) un-checkpointed layers at 1k tokens (0.27 GiB/layer):
-    # avail_gib = tot - 13.5 - alloc - (2.5 + 1.10 * 1) = tot - alloc - 17.1
-    needed_gib = 17.1 + (len(full_rev) + 0.5) * muse_glimmer_family._SELECTIVE_GC_GIB_PER_LAYER_1K
+    # Tight budget allowing exactly len(full_rev) un-checkpointed layers at 1k tokens (0.24 GiB/layer):
+    # avail_gib = tot - 12.2 - alloc - (2.2 + 1.03 * 1) = tot - alloc - 15.43
+    needed_gib = 15.43 + (len(full_rev) + 0.5) * muse_glimmer_family._SELECTIVE_GC_GIB_PER_LAYER_1K
     plan = muse_glimmer_family._build_selective_gc_plan(
         backbone,
         probe,

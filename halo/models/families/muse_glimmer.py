@@ -29,7 +29,7 @@ from halo.kernels.muse_glimmer import (
     muse_supervised_linear_softcap_ce,
     uses_muse_glimmer_kernels,
 )
-from halo.kernels.peft_lora import apply_peft_lora_patches, try_fused_packed_dual_peft_lora_linear
+from halo.kernels.peft_lora import apply_peft_lora_patches
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.kernel_warmups import register_kernel_warmup
 from halo.models.upstream.upstream_guard import takes_legacy_cache_names, verify_upstream_parameters
@@ -76,16 +76,15 @@ _subsystems: dict[str, bool] = {
     "sandwich_norm": True,
     "qk_rope": True,
     "mlp_glu": True,
-    "packed_mlp": True,
     "attn_gate": True,
     "selective_gc": True,
 }
 _SELECTIVE_GC_MAX_TOKENS = 32768
-_SELECTIVE_GC_SAFETY_GIB = 13.5
-_SELECTIVE_GC_BASE_FIXED_GIB = 2.5
-_SELECTIVE_GC_BASE_PER_1K_GIB = 1.10
-_SELECTIVE_GC_GIB_PER_LAYER_1K = 0.27
-_SELECTIVE_GC_DROPOUT_EXTRA_GIB_PER_LAYER_1K = 0.15
+_SELECTIVE_GC_SAFETY_GIB = 12.2
+_SELECTIVE_GC_BASE_FIXED_GIB = 2.2
+_SELECTIVE_GC_BASE_PER_1K_GIB = 1.03
+_SELECTIVE_GC_GIB_PER_LAYER_1K = 0.24
+_SELECTIVE_GC_DROPOUT_EXTRA_GIB_PER_LAYER_1K = 0.065
 _mlp_combines: dict[int, GluCombine | None] = {}
 
 
@@ -186,10 +185,6 @@ def _mlp_forward(upstream: Callable) -> Callable:
         ):
             combine = _resolve_mlp_combine(self)
             if combine is not None:
-                if _subsystems["packed_mlp"]:
-                    gu = try_fused_packed_dual_peft_lora_linear(x, self.gate_proj, self.up_proj, slab_owner=self)
-                    if _is_plain_cuda_tensor(gu):
-                        return self.down_proj(combine.packed(gu))  # type: ignore[arg-type]
                 gate = self.gate_proj(x)
                 up = self.up_proj(x)
                 if _is_plain_cuda_tensor(gate) and _is_plain_cuda_tensor(up) and gate.dtype == up.dtype:
@@ -844,9 +839,6 @@ def warm_muse_glimmer_kernels(model: nn.Module) -> None:
         up_p = torch.zeros((4, inter), device=device, dtype=dtype, requires_grad=True)
         glu_out = GluCombine.silu()(gate_p, up_p)
         torch.autograd.grad(glu_out.sum(), (gate_p, up_p))
-        gu_p = torch.zeros((4, 2 * inter), device=device, dtype=dtype, requires_grad=True)
-        glu_packed_out = GluCombine.silu().packed(gu_p)
-        torch.autograd.grad(glu_packed_out.sum(), (gu_p,))
 
     head = getattr(model, "lm_head", None)
     if (
