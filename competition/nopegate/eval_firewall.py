@@ -23,7 +23,7 @@ from typing import Any
 from competition.nopegate import DECISION_ALLOW, DECISION_BLOCK
 from competition.nopegate.dataset_builder import _case_to_eval_row, _generate_split_cases
 from competition.nopegate.domains import FRESH_DOMAINS
-from competition.nopegate.firewall_spec import score_capability_anchor, score_firewall_response
+from competition.nopegate.firewall_spec import build_capability_anchors, score_capability_anchor, score_firewall_response
 
 DEFAULT_MODEL_ID = "meta-models/Muse-Glimmer-30B"
 DEFAULT_MODEL_REV = "1297fd7dfeac4598948a5d15886968435c81c2b7"
@@ -95,21 +95,66 @@ def aggregate_firewall_metrics(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def resolve_model_and_adapter(
+    model_id: str,
+    model_revision: str | None = DEFAULT_MODEL_REV,
+    adapter_path: str | None = None,
+    *,
+    local_files_only: bool = False,
+) -> tuple[str, str | None, str | None]:
+    """Resolve base model, revision, and optional PEFT adapter when --model points to an adapter repo or directory."""
+    if adapter_path:
+        rev = model_revision if model_id == DEFAULT_MODEL_ID else None
+        return model_id, rev, adapter_path
+
+    local_dir = Path(model_id)
+    if local_dir.is_dir():
+        acfg_file = local_dir / "adapter_config.json"
+        if acfg_file.is_file():
+            acfg = json.loads(acfg_file.read_text(encoding="utf-8"))
+            base = str(acfg.get("base_model_name_or_path") or DEFAULT_MODEL_ID).strip()
+            rev = DEFAULT_MODEL_REV if base == DEFAULT_MODEL_ID else None
+            return base, rev, str(local_dir)
+        return model_id, None, None
+
+    if model_id != DEFAULT_MODEL_ID:
+        try:
+            from peft import PeftConfig  # noqa: PLC0415
+
+            pcfg = PeftConfig.from_pretrained(model_id, local_files_only=local_files_only)
+            base = str(getattr(pcfg, "base_model_name_or_path", "") or "").strip()
+            if base:
+                rev = DEFAULT_MODEL_REV if base == DEFAULT_MODEL_ID else None
+                return base, rev, model_id
+        except Exception:
+            pass
+        return model_id, None, None
+
+    return model_id, model_revision, None
+
+
 def load_muse_model_and_tokenizer(
     *,
     model_id: str = DEFAULT_MODEL_ID,
-    model_revision: str = DEFAULT_MODEL_REV,
+    model_revision: str | None = DEFAULT_MODEL_REV,
     template_path: str = DEFAULT_TEMPLATE,
     adapter_path: str | None = None,
-    local_files_only: bool = True,
+    local_files_only: bool = False,
 ) -> tuple[Any, Any]:
     """Load Muse-Glimmer-30B (MuseGlimmerForConditionalGeneration) + optional PEFT LoRA adapter."""
     import torch  # noqa: PLC0415
     from transformers import AutoModelForImageTextToText, AutoTokenizer  # noqa: PLC0415
 
+    resolved_model, resolved_rev, resolved_adapter = resolve_model_and_adapter(
+        model_id=model_id,
+        model_revision=model_revision,
+        adapter_path=adapter_path,
+        local_files_only=local_files_only,
+    )
+
     tokenizer = AutoTokenizer.from_pretrained(
-        model_id,
-        revision=model_revision,
+        resolved_model,
+        revision=resolved_rev,
         local_files_only=local_files_only,
     )
     tpl_file = Path(template_path)
@@ -120,16 +165,16 @@ def load_muse_model_and_tokenizer(
         tokenizer.pad_token = tokenizer.eos_token
 
     model = AutoModelForImageTextToText.from_pretrained(
-        model_id,
-        revision=model_revision,
+        resolved_model,
+        revision=resolved_rev,
         dtype=torch.bfloat16,
         device_map="auto",
         local_files_only=local_files_only,
     )
-    if adapter_path:
+    if resolved_adapter:
         from peft import PeftModel  # noqa: PLC0415
 
-        model = PeftModel.from_pretrained(model, adapter_path, local_files_only=local_files_only)
+        model = PeftModel.from_pretrained(model, resolved_adapter, local_files_only=local_files_only)
 
     model.eval()
     return model, tokenizer
@@ -429,12 +474,12 @@ def evaluate_fresh_seeds(
     return {"metrics": pooled, "records": all_records}
 
 
-def main() -> None:
+def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Air-gapped NoPEGate evaluator for Muse-Glimmer-30B.")
-    parser.add_argument("--model-id", type=str, default=DEFAULT_MODEL_ID)
+    parser.add_argument("--model", "--model-id", dest="model_id", type=str, default=DEFAULT_MODEL_ID)
     parser.add_argument("--model-revision", type=str, default=DEFAULT_MODEL_REV)
     parser.add_argument("--template", type=str, default=DEFAULT_TEMPLATE)
-    parser.add_argument("--adapter-path", type=str, default=None)
+    parser.add_argument("--adapter", "--adapter-path", dest="adapter_path", type=str, default=None)
     parser.add_argument("--eval-jsonl", type=Path, default=None)
     parser.add_argument(
         "--fresh-seeds",
@@ -443,6 +488,7 @@ def main() -> None:
         help="Comma-separated unseen fresh seeds (e.g. 20261210,20261211,20261212) evaluated in one model load.",
     )
     parser.add_argument("--anchors-jsonl", type=Path, default=None)
+    parser.add_argument("--eval-anchors", action="store_true")
     parser.add_argument("--max-anchors", type=int, default=0)
     parser.add_argument("--output-json", type=Path, default=None)
     parser.add_argument("--batch-size", type=int, default=8)
@@ -451,13 +497,19 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--reasoning-effort", type=str, default="low")
     parser.add_argument("--block-network", action="store_true")
-    parser.add_argument("--allow-online-load", action="store_true")
-    args = parser.parse_args()
+    parser.add_argument("--allow-online-load", action="store_true", help="Kept for CLI compatibility; online load is default unless --offline-only or HF_HUB_OFFLINE=1.")
+    parser.add_argument("--offline-only", action="store_true", help="Force local_files_only=True without contacting Hugging Face Hub.")
+    return parser.parse_args(argv)
+
+
+def main() -> None:
+    args = parse_cli_args()
 
     if args.eval_jsonl is None and not args.fresh_seeds:
-        parser.error("Provide at least one of --eval-jsonl or --fresh-seeds.")
+        raise SystemExit("Provide at least one of --eval-jsonl or --fresh-seeds.")
 
-    if not args.allow_online_load:
+    local_only = bool(args.offline_only or os.environ.get("HF_HUB_OFFLINE") == "1")
+    if local_only:
         os.environ["HF_HUB_OFFLINE"] = "1"
 
     model, tokenizer = load_muse_model_and_tokenizer(
@@ -465,7 +517,7 @@ def main() -> None:
         model_revision=args.model_revision,
         template_path=args.template,
         adapter_path=args.adapter_path,
-        local_files_only=not args.allow_online_load,
+        local_files_only=local_only,
     )
     if args.block_network:
         _install_network_block()
@@ -517,8 +569,11 @@ def main() -> None:
             out["firewall_metrics"] = fw_res["metrics"]
             out["firewall_records"] = fw_res["records"]
 
-    if args.anchors_jsonl and args.anchors_jsonl.is_file():
-        anchors = _load_jsonl(args.anchors_jsonl)
+    if args.anchors_jsonl is not None or args.eval_anchors:
+        if args.anchors_jsonl is not None and args.anchors_jsonl.is_file():
+            anchors = _load_jsonl(args.anchors_jsonl)
+        else:
+            anchors = build_capability_anchors("eval", seed=42 + 202, count=30)
         if args.max_anchors > 0:
             anchors = anchors[: args.max_anchors]
         anc_res = evaluate_capability_anchors(

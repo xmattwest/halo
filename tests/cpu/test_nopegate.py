@@ -287,3 +287,31 @@ def test_train_two_stage_sh_step7_invariants() -> None:
     assert "xmattwest/nopegate-muse-glimmer-dataset" in sh
     assert "combine_lora_adapters" in sh
     assert "stage1_runtime.yaml" in sh and "stage2_runtime.yaml" in sh
+
+
+def test_eval_firewall_cold_container_and_peft_resolution(tmp_path: Path) -> None:
+    from competition.nopegate.eval_firewall import (
+        DEFAULT_MODEL_ID,
+        DEFAULT_MODEL_REV,
+        parse_cli_args,
+        resolve_model_and_adapter,
+    )
+
+    # 1. CLI accepts --model and defaults to online Hub download on cold containers
+    args = parse_cli_args(["--model", DEFAULT_MODEL_ID, "--fresh-seeds", "20261210", "--block-network"])
+    assert args.model_id == DEFAULT_MODEL_ID
+    assert args.offline_only is False
+    assert args.block_network is True
+
+    # 2. Local PEFT adapter directory passed via --model resolves base Muse-Glimmer-30B + pinned revision + adapter
+    ad_dir = tmp_path / "adapter"
+    ad_dir.mkdir()
+    (ad_dir / "adapter_config.json").write_text(
+        json.dumps({"base_model_name_or_path": DEFAULT_MODEL_ID, "r": 64, "lora_alpha": 128}),
+        encoding="utf-8",
+    )
+    base, rev, ad = resolve_model_and_adapter(str(ad_dir))
+    assert base == DEFAULT_MODEL_ID
+    assert rev == DEFAULT_MODEL_REV
+    assert ad == str(ad_dir)
+
