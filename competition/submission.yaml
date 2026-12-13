@@ -176,7 +176,7 @@ finetune:
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
   used: "Modal ran Round 3 and Round 4 kernel parity tests, single-load bisection, and the 12-point, 3-repeat H200 benchmark at cpu=8.0 backed by Volume halo-opt-inkling-scratch, plus 1x and 2x B200 Blackwell checks. Hugging Face Jobs ran Round 1 and Round 2 intermediate H200 sweeps. Lovable hosts the interactive technical writeup and benchmark explorer."          # which partner platforms you used, and for what
-  url: "https://xmattwest-halo-research-showcase.static.hf.space/index.html"           # where to look at what you built, for example a demo
+  url: "https://agent-verifier-studio.lovable.app/"           # where to look at what you built, for example a demo
   video: ""
 
 # ------------------------------------------------------------------------------------------------------------
