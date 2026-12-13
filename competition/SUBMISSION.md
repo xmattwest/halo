@@ -1,7 +1,7 @@
 # NoPEGate on Muse-Glimmer-30B
 
 **Public Fork & Branch:** https://github.com/xmattwest/halo (branch `ft-meta`)  
-**Writeup:** https://xmattwest-halo-research-showcase.static.hf.space/ft-meta/index.html  
+**Writeup:** https://xmattwest-halo-research-showcase.static.hf.space/ft-meta/index.html (Lovable: https://agent-verifier-studio.lovable.app/ft-meta)  
 **X Post:** https://x.com/xmattwest/status/2132131637152579651 (thread head: https://x.com/xmattwest/status/2132111326130376769)  
 **Team lead:** @xmattwest
 **Track:** `ft-meta` on `meta-models/Muse-Glimmer-30B`, revision `1297fd7dfeac4598948a5d15886968435c81c2b7`
