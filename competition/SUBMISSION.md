@@ -10,6 +10,7 @@
 - Team lead: @xmattwest
 - Branch of the public fork that holds the final code: `ft-gemma` on https://github.com/xmattwest/halo
 - Writeup: https://xmattwest-halo-research-showcase.static.hf.space/ft-gemma/index.html
+- Lovable showcase: https://agent-verifier-studio.lovable.app/ft-gemma
 - X post: https://x.com/xmattwest/status/2131974619339100280
 
 ## What changed and why
