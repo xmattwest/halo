@@ -10,6 +10,7 @@
 - Team lead: @xmattwest
 - Branch of the public fork that holds the final code: `opt-meta` on https://github.com/xmattwest/halo
 - Writeup: https://xmattwest-halo-research-showcase.static.hf.space/opt-meta/index.html
+- Lovable showcase: https://agent-verifier-studio.lovable.app/opt-meta
 
 ## What changed and why
 
