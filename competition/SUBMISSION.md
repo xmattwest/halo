@@ -8,7 +8,8 @@
 - Reference row: inkling2-mini-sft-lora-1gpu
 - Best-use tracks: modal, lovable
 - Team lead: @xmattwest
-- Branch of the public fork that holds the final code: opt-inkling
+- Branch of the public fork that holds the final code: `opt-inkling` on https://github.com/xmattwest/halo
+- Writeup: https://xmattwest-halo-research-showcase.static.hf.space/opt-inkling/index.html
 
 ## What changed and why
 
