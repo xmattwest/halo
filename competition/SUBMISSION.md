@@ -8,7 +8,8 @@
 - Reference row, optimization tracks: none
 - Best-use tracks: white-circle, modal, firecrawl, baseten, nebius, lovable
 - Team lead: @xmattwest
-- Branch of the public fork that holds the final code: ft-gemma
+- Branch of the public fork that holds the final code: `ft-gemma` on https://github.com/xmattwest/halo
+- Writeup: https://xmattwest-halo-research-showcase.static.hf.space/ft-gemma/index.html
 
 ## What changed and why
 
