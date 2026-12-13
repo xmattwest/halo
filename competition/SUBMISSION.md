@@ -8,7 +8,8 @@
 - Reference row: mistral-small-4-tokenization-cpu16
 - Best-use tracks: modal, lovable
 - Team lead: @xmattwest
-- Branch of the public fork that holds the final code: opt-mistral
+- Branch of the public fork that holds the final code: `opt-mistral` on https://github.com/xmattwest/halo
+- Writeup: https://xmattwest-halo-research-showcase.static.hf.space/opt-mistral/index.html
 
 ## What changed and why
 

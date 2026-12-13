@@ -127,7 +127,7 @@ finetune:
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
   used: "Modal (0-GPU, 16-physical-CPU hopper-1.3.0 containers plus a persistent Modal Volume for CPU convention and data test verification, stage profiling, and 5-repeat interleaved A/B compare.py reference benchmarks on both mistral-small-4-tokenization-cpu16 and mistral-small-4-data-processing-cpu16); Lovable (interactive technical writeup and benchmark explorer)."          # which partner platforms you used, and for what
-  url: ""           # where to look at what you built, for example a demo
+  url: "https://xmattwest-halo-research-showcase.static.hf.space/index.html"           # where to look at what you built, for example a demo
   video: ""
 
 # ------------------------------------------------------------------------------------------------------------
@@ -144,7 +144,7 @@ partner:
 #   - Before the cutoff, for the judged submission: publish your writeup (below), post on X for a
 #     post-training track (finetune.post), push your final code to your public fork, and make your HuggingFace
 #     model and datasets public. Push nothing after the cutoff, to GitHub or to HuggingFace.
-final_review: false
+final_review: true
 # TRAJECTORIES. Some tracks judge how you worked with coding agents and models. If you used agents and don't
 # submit your trajectories, you're not in those tracks. A submission without trajectories is still judged.
 # Trajectories are the session logs your agents saved while you worked, from your own harness too. Send only
@@ -157,7 +157,7 @@ final_review: false
 trajectories:
   - "https://huggingface.co/datasets/xmattwest/pencil-whip-trajectories/resolve/main/trajectories.tar.gz"
 builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
-writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
+writeup: "https://xmattwest-halo-research-showcase.static.hf.space/opt-mistral/index.html"         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
@@ -167,7 +167,7 @@ artifacts:
   - "competition/artifacts/mistral_data_processing_cpu16_result.json"
 agents:
   - {name: "Google Antigravity", model: "Gemini 4 Carbon (High)"}          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "Both 16-CPU Mistral Small 4 reference rows were measured at commit `308aa35cba174c0d217f362184e6d2095458e460` against base `db5cca3f2f529557a50dc9c76d116469dfbbdb32` on 16 pinned physical CPUs 0-15, AMD EPYC Zen 3 family 25 model 1. Five interleaved cold repeats per side passed every check: inputs, `batch_digests`, `cold_launches`, `whole_launch`, `verify_cpu_seconds`, and zero leftover processes. Primary row `mistral-small-4-tokenization-cpu16` in `competition/artifacts/mistral_tokenization_cpu16_result.json` rises 34.6229x, or +3362.29%, from 3,565,004.5 to 123,430,702.4 text-tokens/s. Median clock drops from 29.352s to 0.848s, CPU time drops from 328.16 to 8.33 CPU-seconds, and warm-up ratio is 1.14 across 100,000 rows and 104,641,091 tokens with `batch_digests_sha256=e9d042ae40e72f0aa2ef4b7bd7c3b31da081e2de6c58326f3dcd733cc5b410d9`. Companion row `mistral-small-4-data-processing-cpu16` in `competition/artifacts/mistral_data_processing_cpu16_result.json` rises 29.3485x, or +2834.85%, from 3,100.4 to 90,991.8 rows/s. Median clock drops from 32.254s to 1.099s, CPU time drops from 353.54 to 9.59 CPU-seconds, and warm-up ratio is 0.97 across 22,345 packed rows and 91,192,682 packed tokens with `batch_digests_sha256=d3ff5e013d17733f17fa7857e9d5b786303d4af0665f0ace9ef23801cd9d92ae`."           # free form: anything else the judges should know
+notes: "Both 16-CPU Mistral Small 4 reference rows were measured at commit 730516cb4cd4 against base db5cca3f2f529557a50dc9c76d116469dfbbdb32 on 16 pinned physical CPUs 0-15, AMD EPYC Zen 3 family 25 model 1. Five interleaved repeats per side passed every check: inputs, batch_digests, cold_launches, whole_launch, verify_cpu_seconds, and zero leftover processes. Primary row mistral-small-4-tokenization-cpu16 in competition/artifacts/mistral_tokenization_cpu16_result.json rises 36.9465x (+3594.65%), from 3,012,860.3 to 111,314,726.9 text-tokens/s. Median clock drops from 34.731s to 0.940s, CPU time drops from 416.63 to 8.93 CPU-seconds, and warm-up ratio is 0.91 across 100,000 rows and 104,641,091 tokens with batch_digests_sha256=e9d042ae40e72f0aa2ef4b7bd7c3b31da081e2de6c58326f3dcd733cc5b410d9. Companion row mistral-small-4-data-processing-cpu16 in competition/artifacts/mistral_data_processing_cpu16_result.json rises 30.4749x (+2947.49%), from 2,996.7 to 91,324.2 rows/s. Median clock drops from 33.370s to 1.095s, CPU time drops from 356.22 to 9.51 CPU-seconds, and warm-up ratio is 1.03 across 22,345 packed rows and 91,192,682 packed tokens with batch_digests_sha256=d3ff5e013d17733f17fa7857e9d5b786303d4af0665f0ace9ef23801cd9d92ae."           # free form: anything else the judges should know
 limitations: "The native C99 fast path activates on single-process scratch raw-text bakes with `mode='text'`, `tokenizer_backend='hf'`, `split_special_tokens=False`, and `train_on_completions_only=False` when `gcc` or `cc` is on `PATH`. Parallel `-O1` and `ld.gold` cold compilation into `$TMPDIR` takes 359 to 405 ms per process, with 244 ms net wait after overlapping tokenizer setup, zero cross-launch disk cache, and deterministic child reaping. The Snappy Parquet reader handles local single-row-group `BYTE_ARRAY` string tables using `PLAIN` and `RLE_DICTIONARY` encodings. The native BPE encoder targets exact Tekken `Sequence([Split, ByteLevel])` schemas and falls back to bounded-thread `backend_tokenizer.encode_batch` for other fast tokenizers. The 64-ary bitset BFD packer supports `bfd` and `bfd_split` up to `seq_length <= 262,144`. Chat rendering, VLM processors, gigatoken proxy runs, and multi-rank callers execute stock Halo paths."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
