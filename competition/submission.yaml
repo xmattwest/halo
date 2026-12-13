@@ -110,9 +110,9 @@ finetune:
   post: ''
 partner:
   used: 'White Circle: registered the 6-item forensic policy suite and scored 1440 Stage-1 completions across 240 groups on 0-GPU CPU. Zero completions dropped, 236/240 groups had nonzero variance, mean score was 0.9227, and 282 rows fused into Offline GRPO. Modal: ran 2x B200 ep2 training for Stage-1 self_distill and Stage-2 dapo Offline GRPO plus 8x 1-GPU rollout shards. Air-gapped block_network=True 1x B200 runs covered held-out, real-world OSS, and 150-item public capability suites. Firecrawl: scraped 25 permissive-license OSS Python modules from GitHub with Tavily discovery for the 50-trajectory zero-overlap benchmark. Baseten: verified all 50 real-world OSS trajectories in live microVM Sandboxes and ran DeepSeek-V4.1-Flash and openai/gpt-oss-120b via Baseten Model APIs. Nebius: evaluated five open-weight frontier and same-family sibling baselines including nvidia/Nemotron-3-Ultra-550b-a55b via Nebius Token Factory. Lovable: hosts the public interactive 3-Architecture Epistemic Retention writeup and Hybrid State-Space Lens explorer.'
-  url: ''
+  url: "https://xmattwest-halo-research-showcase.static.hf.space/index.html"
   video: ''
-final_review: false
+final_review: true
 trajectories: ["https://huggingface.co/datasets/xmattwest/pencil-whip-trajectories/resolve/main/trajectories.tar.gz"]
 builds_on:
 - https://arxiv.org/abs/2610.38095
@@ -120,7 +120,7 @@ builds_on:
 - https://arxiv.org/abs/2609.16183
 - https://doi.org/10.5281/zenodo.24419425
 - https://doi.org/10.5281/zenodo.24572570
-writeup: ''
+writeup: "https://xmattwest-halo-research-showcase.static.hf.space/ft-nemotron/index.html"
 artifacts:
 - competition/artifacts/pencil_whip_ssm_b200_eval.json
 - competition/artifacts/pencil_whip_ssm_whitecircle_telemetry.json

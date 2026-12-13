@@ -8,7 +8,8 @@
 - Reference row, optimization tracks: N/A, post-training track
 - Best-use tracks: `white-circle`, `modal`, `firecrawl`, `baseten`, `nebius`, `lovable`
 - Team lead: @xmattwest
-- Branch of the public fork that holds the final code: `ft-nemotron`
+- Branch of the public fork that holds the final code: `ft-nemotron` on https://github.com/xmattwest/halo
+- Writeup: https://xmattwest-halo-research-showcase.static.hf.space/ft-nemotron/index.html
 
 ## What changed and why
 
