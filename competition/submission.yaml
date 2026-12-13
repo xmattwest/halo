@@ -121,7 +121,7 @@ finetune:
   generated_with: ["huggingface: google/gemma-4-26B-A4B-it"]    # models that generated the data, each as "<service>: <model>"
   eval_command: "python -m competition.pencil_whip.eval_auditor --model google/gemma-4-26B-A4B-it --seeds 42,43,44 --n-pairs 30 --max-new-tokens 4096 --batch-size 20 --eval-anchors"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "competition/pencil_whip/repo_engine.py"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/xmattwest/status/2131972997422657576"              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
