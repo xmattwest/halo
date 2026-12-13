@@ -10,6 +10,7 @@
 - Team lead: @xmattwest
 - Branch of the public fork that holds the final code: `ft-inkling` on https://github.com/xmattwest/halo
 - Writeup: https://xmattwest-halo-research-showcase.static.hf.space/ft-inkling/index.html
+- X post: https://x.com/xmattwest/status/2132122382232096981
 
 ## What changed and why
 
