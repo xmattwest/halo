@@ -2,6 +2,7 @@
 
 **Public Fork & Branch:** https://github.com/xmattwest/halo (branch `ft-meta`)  
 **Writeup:** https://xmattwest-halo-research-showcase.static.hf.space/ft-meta/index.html  
+**X Post:** https://x.com/xmattwest/status/2132131637152579651 (thread head: https://x.com/xmattwest/status/2132111326130376769)  
 **Team lead:** @xmattwest
 **Track:** `ft-meta` on `meta-models/Muse-Glimmer-30B`, revision `1297fd7dfeac4598948a5d15886968435c81c2b7`
 **Checkpoint:** `xmattwest/nopegate-muse-glimmer-30b`, exact rank-64 `bf16` PEFT LoRA adapter with `728` tensors, vision tower and attention output gates frozen

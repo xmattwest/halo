@@ -86,7 +86,7 @@ finetune:
   - 'huggingface: meta-models/Muse-Glimmer-30B'
   eval_command: python3 -m competition.nopegate.eval_firewall --model meta-models/Muse-Glimmer-30B --fresh-seeds 20261210,20261211,20261212 --anchors-jsonl competition/nopegate/data/eval_anchors.jsonl --batch-size 32 --max-new-tokens 1024 --reasoning-effort low --block-network
   eval_data: competition/nopegate/firewall_spec.py
-  post: ''
+  post: "https://x.com/xmattwest/status/2132131637152579651"
 partner:
   used: 'White Circle: synced the 6-item NoPEGate checklist and scored 768/768 Stage-2 rollouts with 0 errors under view: full. Modal: ran the 0-GPU CPU worker for White Circle scoring plus air-gapped block_network=True 1x B200 runs for the real-world MCP/OpenAPI/OWASP and 150-item public capability suites. Firecrawl: scraped permissive-license MCP, OpenAPI, and OWASP LLM01 specifications with Tavily discovery to build the 48-trajectory zero-overlap external-validity benchmark. Baseten: evaluated DeepSeek-V4.1-Flash and openai/gpt-oss-120b frontier baselines on the real-world suite via Baseten Model APIs. Nebius: ran five open-weight frontier and same-family sibling baselines including meta-models/muse-spark-open and nvidia/Nemotron-3-Ultra-550b-a55b via Nebius Token Factory. Lovable: hosts the public interactive writeup and mechanistic lens explorer. Hugging Face Jobs ran all 1x NVIDIA H200 training, air-gapped evaluation, and NoPE Lens ablation containers.'
   url: "https://xmattwest-halo-research-showcase.static.hf.space/index.html"
