@@ -128,7 +128,7 @@ finetune:
 partner:
   used: "Modal (0-GPU, 16-physical-CPU hopper-1.3.0 containers plus a persistent Modal Volume for CPU convention and data test verification, stage profiling, and 5-repeat interleaved A/B compare.py reference benchmarks on both mistral-small-4-tokenization-cpu16 and mistral-small-4-data-processing-cpu16); Lovable (interactive technical writeup and benchmark explorer)."          # which partner platforms you used, and for what
   url: "https://agent-verifier-studio.lovable.app/"           # where to look at what you built, for example a demo
-  video: ""
+  video: "https://huggingface.co/spaces/xmattwest/halo-research-showcase/resolve/main/walkthrough.mp4"
 
 # ------------------------------------------------------------------------------------------------------------
 # 7. Which submission is judged, and the rest                                                   (every track)
