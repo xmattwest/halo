@@ -10,6 +10,7 @@
 - Team lead: @xmattwest
 - Branch of the public fork that holds the final code: `ft-nemotron` on https://github.com/xmattwest/halo
 - Writeup: https://xmattwest-halo-research-showcase.static.hf.space/ft-nemotron/index.html
+- Lovable showcase: https://agent-verifier-studio.lovable.app/ft-nemotron
 
 ## What changed and why
 
