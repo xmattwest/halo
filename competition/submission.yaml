@@ -132,7 +132,7 @@ finetune:
 partner:
   used: "White Circle: registered the 6-item forensic policy suite and scored 2880 Stage-1 rollouts across 8640 view=full events with 0 dropped completions and 466/480 nonzero-variance groups, mean score 0.8047. Modal: ran 1x B200 GPU Stage-1 warmup, batched on-policy rollouts, Stage-2 Offline GRPO, and block_network=True air-gapped evaluation including the 150-item public capability suite and real-world OSS external validity. Firecrawl: scraped 25 permissive-license OSS Python modules from GitHub with Tavily discovery to construct the 50-trajectory zero-overlap external-validity benchmark. Baseten: verified all 50 real-world OSS trajectories inside live Baseten microVM Sandboxes and evaluated DeepSeek-V4.1-Flash and openai/gpt-oss-120b frontier baselines via Baseten Model APIs. Nebius: evaluated five open-weight frontier baselines including DeepSeek-V4-Pro-0813, Kimi-K3.1-Pro, and nvidia/Nemotron-3-Ultra-550b-a55b via Nebius Token Factory. Lovable: hosts the public interactive Pencil-Whip writeup and forensic audit workbench."          # which partner platforms you used, and for what
   url: "https://agent-verifier-studio.lovable.app/"           # where to look at what you built, for example a demo
-  video: ""
+  video: "https://huggingface.co/spaces/xmattwest/halo-research-showcase/resolve/main/walkthrough.mp4"
 
 # ------------------------------------------------------------------------------------------------------------
 # 7. Which submission is judged, and the rest                                                   (every track)
