@@ -8,7 +8,8 @@
 - Reference row: muse-glimmer-30b-sft-lora-1gpu
 - Best-use tracks: modal, lovable
 - Team lead: @xmattwest
-- Branch of the public fork that holds the final code: opt-meta
+- Branch of the public fork that holds the final code: `opt-meta` on https://github.com/xmattwest/halo
+- Writeup: https://xmattwest-halo-research-showcase.static.hf.space/opt-meta/index.html
 
 ## What changed and why
 
