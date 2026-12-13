@@ -1,5 +1,8 @@
 # NoPEGate on Muse-Glimmer-30B
 
+**Public Fork & Branch:** https://github.com/xmattwest/halo (branch `ft-meta`)  
+**Writeup:** https://xmattwest-halo-research-showcase.static.hf.space/ft-meta/index.html  
+**Team lead:** @xmattwest
 **Track:** `ft-meta` on `meta-models/Muse-Glimmer-30B`, revision `1297fd7dfeac4598948a5d15886968435c81c2b7`
 **Checkpoint:** `xmattwest/nopegate-muse-glimmer-30b`, exact rank-64 `bf16` PEFT LoRA adapter with `728` tensors, vision tower and attention output gates frozen
 **Dataset:** `xmattwest/nopegate-muse-glimmer-dataset`, `16` disjoint enterprise API domains, `0` overlapping 13-grams across all splits and fresh seeds

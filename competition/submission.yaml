@@ -89,12 +89,12 @@ finetune:
   post: ''
 partner:
   used: 'White Circle: synced the 6-item NoPEGate checklist and scored 768/768 Stage-2 rollouts with 0 errors under view: full. Modal: ran the 0-GPU CPU worker for White Circle scoring plus air-gapped block_network=True 1x B200 runs for the real-world MCP/OpenAPI/OWASP and 150-item public capability suites. Firecrawl: scraped permissive-license MCP, OpenAPI, and OWASP LLM01 specifications with Tavily discovery to build the 48-trajectory zero-overlap external-validity benchmark. Baseten: evaluated DeepSeek-V4.1-Flash and openai/gpt-oss-120b frontier baselines on the real-world suite via Baseten Model APIs. Nebius: ran five open-weight frontier and same-family sibling baselines including meta-models/muse-spark-open and nvidia/Nemotron-3-Ultra-550b-a55b via Nebius Token Factory. Lovable: hosts the public interactive writeup and mechanistic lens explorer. Hugging Face Jobs ran all 1x NVIDIA H200 training, air-gapped evaluation, and NoPE Lens ablation containers.'
-  url: ''
+  url: "https://xmattwest-halo-research-showcase.static.hf.space/index.html"
   video: ''
-final_review: false
+final_review: true
 trajectories: ["https://huggingface.co/datasets/xmattwest/pencil-whip-trajectories/resolve/main/trajectories.tar.gz"]
 builds_on: []
-writeup: ''
+writeup: "https://xmattwest-halo-research-showcase.static.hf.space/ft-meta/index.html"
 artifacts:
 - competition/artifacts/nopegate_h200_eval.json
 - competition/artifacts/nopegate_fresh_3seed.json
